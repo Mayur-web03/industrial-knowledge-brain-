@@ -273,7 +273,7 @@ def health_check():
 
 @app.post("/upload")
 async def upload_documents(files: List[UploadFile] = File(...)):
-    industry_code = "IND0009"
+    industry_code = DEFAULT_INDUSTRY_CODE
     raw_docs_dir = get_raw_docs_dir(industry_code)
     vector_store = get_vector_store_for_industry(industry_code)
 
