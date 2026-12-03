@@ -8,7 +8,7 @@ Industrial Nexus unifies fragmented plant documentation — engineering drawings
 
 ---
 
-## 👥 Team — Pair Programmers
+## 👥 Team 
 
 | Member | Role |
 |---|---|
@@ -222,10 +222,6 @@ Single Plant → Multi-Plant → Multi-Tenant → Docker → Kubernetes → Clou
 Industrial Nexus combines OCR, knowledge graphs, Retrieval-Augmented Generation, and Groq-powered low-latency inference to transform fragmented industrial documentation into a unified operational intelligence system — reducing retrieval time, supporting predictive maintenance, strengthening compliance, and preserving institutional knowledge while remaining scalable for Industry 4.0 deployments.
 
 ---
-
-## 📄 License
-
-This project was built for hackathon submission by **Team Pair Programmers**.
 
 ## 🙌 Contributors
 
