@@ -2,7 +2,7 @@ import { useState } from "react";
 import "../styles/auth.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
-const videoSrc = "/hero-video.mp4"; // apni actual video filename se match karo agar alag hai
+const videoSrc = "/hero-video.mp4"; 
 
 export default function AuthGate({ onAuthSuccess, onBack }) {
   const [mode, setMode] = useState("login");
