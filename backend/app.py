@@ -27,6 +27,7 @@ from chatbot.rag_pipeline import RAGPipeline
 from vector_store.embedder import VectorStoreManager
 from knowledge_graph.graph_queries import get_flagged_equipment, get_cascading_risk
 from knowledge_graph.graph_builder import KnowledgeGraphBuilder
+from knowledge_graph.flag_cache import cached_flags
 from ingestion.entity_extractor import extract_entities
 
 Base.metadata.create_all(bind=engine)
@@ -101,6 +102,7 @@ class QueryResponse(BaseModel):
     graph_entities: list[str]
     raw_context: str | None = None
     confidence: int = 0
+    confidence_reason: str = ""
     compliance_gaps: list[dict] = []
 
 
@@ -333,13 +335,14 @@ def ask_question(request: QueryRequest, user: dict = Depends(get_current_user)):
         "graph_entities": result["graph_entities"],
         "raw_context": result["raw_context"],
         "confidence": result["confidence"],
+        "confidence_reason": str(result.get("confidence_reason") or ""),
         "compliance_gaps": result["compliance_gaps"],
     }
 
 
 @app.get("/flags")
 def get_flags(user: dict = Depends(get_current_user)):
-    return {"flags": get_flagged_equipment(user["industry_code"])}
+    return {"flags": cached_flags(user["industry_code"], get_flagged_equipment)}
 
 
 @app.get("/graph")
