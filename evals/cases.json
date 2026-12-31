@@ -1,0 +1,96 @@
+[
+  {
+    "id": "boiler",
+    "query": "Who investigated the Boiler-3 incident?",
+    "sources": [
+      "Incident_Report_Boiler3.pdf"
+    ],
+    "facts": [
+      "Rajesh Kumar"
+    ]
+  },
+  {
+    "id": "shutdown",
+    "query": "What was the report ID of the Boiler-3 unplanned shutdown?",
+    "sources": [
+      "Incident_Report_Boiler3.pdf"
+    ],
+    "facts": [
+      "INC-2023-089"
+    ]
+  },
+  {
+    "id": "inspection",
+    "query": "Who inspected Valve-22 and Pump-101 on the night shift?",
+    "sources": [
+      "Inspection_Report_Pump101_Valve22.pdf"
+    ],
+    "facts": [
+      "Suresh Patel"
+    ]
+  },
+  {
+    "id": "january",
+    "query": "What was the January maintenance report ID for Pump-101?",
+    "sources": [
+      "Maintenance_Report_Pump101.pdf"
+    ],
+    "facts": [
+      "MR-2024-014"
+    ]
+  },
+  {
+    "id": "march",
+    "query": "Who performed the March maintenance check on Pump-104?",
+    "sources": [
+      "Maintenance_Report_Pump104.pdf"
+    ],
+    "facts": [
+      "Anita Sharma"
+    ]
+  },
+  {
+    "id": "guideline",
+    "query": "Which authority issued the OISD-105 guideline?",
+    "sources": [
+      "Regulatory_Guideline_OISD105.pdf"
+    ],
+    "facts": [
+      "Oil Industry Safety Directorate"
+    ]
+  },
+  {
+    "id": "revision",
+    "query": "Which revision is shown on safety procedure SP-45?",
+    "sources": [
+      "Safety_Procedure_SP45.pdf"
+    ],
+    "facts": [
+      "3.2"
+    ]
+  },
+  {
+    "id": "compare",
+    "query": "What vibration values in mm/s were reported for Pump-101 at the February inspection and Pump-104 at March maintenance, respectively?",
+    "sources": [
+      "Inspection_Report_Pump101_Valve22.pdf",
+      "Maintenance_Report_Pump104.pdf"
+    ],
+    "facts": [
+      "4.1",
+      "5.1"
+    ]
+  },
+  {
+    "id": "unknown",
+    "query": "What is the purchase price of Pump-104 in euros?",
+    "sources": [],
+    "facts": []
+  },
+  {
+    "id": "missing",
+    "query": "Who signed the 2031 inspection of Compressor-999?",
+    "sources": [],
+    "facts": []
+  }
+]
