@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import { askBrain, checkHealth, fetchFlags, logoutUser } from "./api";
+import { streamBrain, checkHealth, fetchFlags, logoutUser } from "./api";
 import {
   loadSessions,
   saveSessions,
@@ -53,6 +53,9 @@ function MainApp({ token, industryName, onLogout }) {
   });
 
   const streamRef = useRef(null);
+  const pending = useRef(null);
+  const [draft, setDraft] = useState(null);
+  useEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => {
     if (sessions.length === 0) {
@@ -116,7 +119,7 @@ function MainApp({ token, industryName, onLogout }) {
     if (streamRef.current) {
       streamRef.current.scrollTop = streamRef.current.scrollHeight;
     }
-  }, [messages, loading]);
+  }, [messages, loading, draft]);
 
   const appendMessageToSession = useCallback((sessionId, message) => {
     setSessions((prev) =>
@@ -134,7 +137,7 @@ function MainApp({ token, industryName, onLogout }) {
 
   const handleSend = useCallback(
     async (query) => {
-      if (!query.trim() || loading || !activeSessionId) return;
+      if (!query.trim() || pending.current || !activeSessionId) return;
       const sessionId = activeSessionId;
 
       appendMessageToSession(sessionId, { role: "user", text: query });
@@ -142,35 +145,38 @@ function MainApp({ token, industryName, onLogout }) {
       setLoading(true);
 
       try {
-        const data = await askBrain(query);
+        const controller = new AbortController();
+        pending.current = controller;
+        setDraft({ sessionId, text: "" });
+        const data = await streamBrain(query, messages, controller.signal, (event) => {
+          setDraft((last) => ({
+            sessionId, text: (last?.text || "") + (event.text || ""),
+            checking: event.type === "checking",
+          }));
+        });
         appendMessageToSession(sessionId, {
           role: "assistant",
           text: data.answer,
           sources: data.sources,
+          citations: data.citations,
           confidence: data.confidence,
           confidenceReason: data.confidence_reason,
           compliance_gaps: data.compliance_gaps,
         });
         setBackendOnline(true);
 
-        try {
-          const freshFlags = await fetchFlags();
-          updateFlagsSafely(freshFlags);
-        } catch {
-          // silently ignore
-        }
       } catch (err) {
         appendMessageToSession(sessionId, {
-          role: "assistant",
-          error: true,
-          text: `Couldn't reach the backend (${err.message}). Make sure uvicorn is running on port 8000.`,
+          role: "assistant", error: true,
+          text: err.name === "AbortError" ? "Response stopped." : err.message,
         });
-        setBackendOnline(false);
       } finally {
+        pending.current = null;
+        setDraft(null);
         setLoading(false);
       }
     },
-    [loading, activeSessionId, appendMessageToSession, updateFlagsSafely]
+    [messages, activeSessionId, appendMessageToSession]
   );
 
   function handleSubmit(e) {
@@ -197,6 +203,7 @@ function MainApp({ token, industryName, onLogout }) {
   }
 
   function handleDeleteSession(id) {
+    if (draft?.sessionId === id) pending.current?.abort();
     setSessions((prev) => {
       const remaining = prev.filter((s) => s.id !== id);
       if (remaining.length === 0) {
@@ -248,6 +255,8 @@ function MainApp({ token, industryName, onLogout }) {
             input={input}
             setInput={setInput}
             loading={loading}
+            draft={draft?.sessionId === activeSessionId ? draft : null}
+            onStop={() => pending.current?.abort()}
             flags={visibleFlags}
             flagsExpanded={flagsExpanded}
             setFlagsExpanded={setFlagsExpanded}
