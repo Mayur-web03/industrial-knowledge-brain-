@@ -1,0 +1,56 @@
+"""Run the FastAPI auth routes with isolated SQLite and no AI credentials."""
+import os
+import secrets
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+
+
+class AuthTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.enterClassContext(patch.object(sys, "path", [
+            str(Path(__file__).resolve().parents[1] / "backend"), *sys.path
+        ]))
+        cls.enterClassContext(patch.dict(os.environ, {"JWT_SECRET": secrets.token_hex(32)}))
+        import database
+        engine = create_engine("sqlite://", poolclass=StaticPool,
+                               connect_args={"check_same_thread": False})
+        cls.addClassCleanup(engine.dispose)
+        cls.enterClassContext(patch.object(database, "engine", engine))
+        cls.enterClassContext(patch.object(database, "SessionLocal", database.sessionmaker(bind=engine)))
+        import app
+        cls.client = cls.enterClassContext(TestClient(app.app))
+        cls.creds = {"email": "plant@example.org", "password": secrets.token_urlsafe(20)}
+        cls.signup = dict(cls.creds, industry_name="Test", industry_code="PLANT42")
+
+    def test_login_and_workspace(self):
+        response = self.client.post("/auth/signup", json=self.signup)
+        self.assertEqual(response.status_code, 200)
+        result = self.client.post("/auth/login", json=self.creds)
+        self.assertEqual(result.status_code, 200)
+        headers = {"Authorization": "Bearer " + result.json()["token"]}
+        self.assertEqual(self.client.get("/auth/me", headers=headers).json()["industry_code"], "PLANT42")
+        duplicate = dict(self.signup, email="second@example.org", industry_code="plant42")
+        self.assertEqual(self.client.post("/auth/signup", json=duplicate).status_code, 409)
+        self.assertEqual(self.client.post("/upload", headers=headers,
+                                          files={"files": ("bad.exe", b"test")}).status_code, 400)
+
+    def test_reserved_workspace(self):
+        payload = dict(self.signup, industry_code="IND0001")
+        self.assertEqual(self.client.post("/auth/signup", json=payload).status_code, 409)
+
+    def test_private_upload_and_disabled_routes(self):
+        response = self.client.post("/upload", files={"files": ("note.txt", b"test")})
+        self.assertIn(response.status_code, (401, 403))
+        for route in ("/auth/forgot-password", "/gmail/sync"):
+            self.assertEqual(self.client.post(route).status_code, 404)
+
+    def test_lightweight_startup(self):
+        for name in ("chromadb", "torch", "chatbot.llm_client"):
+            self.assertNotIn(name, sys.modules)
