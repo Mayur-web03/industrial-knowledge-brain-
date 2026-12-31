@@ -208,3 +208,14 @@ export async function downloadRecord(name) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
+
+export async function reindexDocument(name) {
+  const response = await fetch(API_BASE_URL + "/documents/" + encodeURIComponent(name) + "/reindex",
+    {method:"POST", headers:authHeaders()});
+  handleAuthFailure(response);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.detail || "Reindex failed. Please retry.");
+  }
+  return response.json();
+}
