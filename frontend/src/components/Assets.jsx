@@ -32,7 +32,7 @@ export default function Assets({ data, focus, go, preview }) {
       <div className="nx-stack">
         <section className="nx-panel nx-asset">
           <small>Equipment profile</small><h2>{asset.id}</h2>
-          <p>{asset.files.length} records · {asset.procedures.length} procedures · {asset.alerts.length} review flags</p>
+          <p>Records {asset.files.length} · Procedures {asset.procedures.length} · Review flags {asset.alerts.length}</p>
           <div className="nx-tools">
             <button className="nx-action" onClick={() => go("chat", "Summarize the recorded maintenance history for " + asset.id + " with sources.")}><MessagesSquare size={16}/> Ask Copilot</button>
             <button className="nx-link" onClick={() => go("graph",asset.id)}><Network size={16}/> Explore graph</button>
