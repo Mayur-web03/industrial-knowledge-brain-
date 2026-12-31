@@ -45,20 +45,16 @@ def extract_entities(text: str) -> dict:
         if raw_response.startswith("json"):
             raw_response = raw_response[4:]
 
-    try:
-        entities = json.loads(raw_response)
-    except json.JSONDecodeError:
-        print("Warning: Could not parse JSON. Raw response was:")
-        print(raw_response)
-        entities = {
-            "equipment": [],
-            "personnel": [],
-            "dates": [],
-            "documents_referenced": [],
-            "procedures": []
-        }
-
-    return entities
+    entities = json.loads(raw_response)
+    if not isinstance(entities, dict) or "equipment" not in entities:
+        raise ValueError("Incomplete extraction response")
+    output = {}
+    for field in ("equipment", "personnel", "dates", "documents_referenced", "procedures"):
+        values = entities.get(field, [])
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            raise ValueError("Invalid entity list")
+        output[field] = list(dict.fromkeys(v.strip() for v in values if v.strip()))
+    return output
 
 
 if __name__ == "__main__":
