@@ -1,0 +1,117 @@
+/* Workspace surfaces share the Copilot palette and respect both themes. */
+.nx-scroll {overflow:auto;flex:1;min-width:0;background:radial-gradient(ellipse at 82% 0,var(--signal-soft),transparent 48%)}
+.nx-page {display:flex;flex-direction:column;gap:20px;padding:clamp(22px,3.2vw,54px);max-width:1420px;margin:0 auto;width:100%}
+.nx-heading,.nx-between,.nx-panel header,.nx-row,.nx-file,.nx-tools,.nx-tags,.nx-coverage,.nx-picker button,.nx-action,.nx-link {display:flex;align-items:center;gap:12px}
+.nx-heading,.nx-between,.nx-panel header {justify-content:space-between}
+.nx-heading div,.nx-grid>*,.nx-assets>*,.nx-file>div {min-width:0}
+.nx-page h1,.nx-page h2,.app .graph-view h2 {margin:6px 0 0;letter-spacing:-.045em;font:600 clamp(28px,3vw,43px)/1.12 var(--font);text-transform:none}
+.nx-page h3 {margin:0;font-size:17px;font-weight:600;letter-spacing:-.03em}
+.nx-page small,.nx-stack small,.nx-tools small {font:400 12px var(--font);color:var(--muted)}
+.nx-heading small,.nx-asset>small {font:500 10px var(--font-mono);text-transform:uppercase;letter-spacing:1.6px;color:var(--signal)}
+.nx-page p,.nx-path {margin:7px 0;color:var(--muted);font-size:14px;line-height:1.55}
+.nx-page [role=alert] {color:var(--error)}
+.nx-page :is(button,input,select),.nx-tools :is(button,input,select),.nx-stack select,.nx-link {font:500 14px var(--font);color:var(--text);background:none;border:none;cursor:pointer;text-align:left}
+.nx-page button:disabled,.nx-tools button:disabled {cursor:wait;opacity:.58}
+.nx-tools {gap:9px;flex-wrap:wrap}
+.nx-tools :is(input,select,button),.nx-panel select,.nx-stack select,.nx-heading button {
+  background:var(--bg-elevated);border:1px solid var(--border);padding:10px 12px;border-radius:10px;min-width:0;max-width:100%;font-size:13px
+}
+.nx-tools input {flex:1 1 210px;cursor:text}
+.nx-tools button {display:flex;align-items:center;justify-content:center;gap:8px}
+.nx-tools select,.nx-panel select,.nx-stack select {color-scheme:dark}
+[data-theme=light] :is(.nx-tools,.nx-panel,.nx-stack) select {color-scheme:light}
+.app .nx-action {background:var(--accent);color:var(--bg);border:none;padding:11px 16px;border-radius:10px;justify-content:center;font-weight:600}
+.app .nx-link {gap:6px;color:var(--signal);font-size:13px;padding:6px 0}
+.app .nx-heading button {padding:10px 14px;color:var(--text)}
+.app .nx-link:hover,.nx-name:hover,.nx-row:hover strong,.nx-tools button:hover {color:var(--accent)}
+.nx-panel,.nx-metrics button,.nx-picker {
+  background:var(--surface);border:1px solid var(--border);border-radius:18px;box-shadow:0 8px 22px #00000008;padding:22px;overflow-wrap:anywhere
+}
+.nx-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.nx-metrics button {color:var(--muted);transition:border-color .16s,transform .16s}
+.nx-metrics button:hover,.nx-drop:hover,.nx-drop.drag {border-color:var(--accent);transform:translateY(-2px)}
+.nx-metrics b {display:block;font-size:34px;letter-spacing:-.04em;color:var(--text);margin:12px 0 0;font-weight:600}
+.nx-metrics svg:first-child,.nx-row>svg:first-child,.nx-file>svg,.nx-picker svg:first-child {color:var(--signal);flex:none}
+.nx-metrics svg+svg {float:right}
+.nx-metrics button:last-child svg:first-child {color:var(--accent)}
+.nx-grid,.nx-assets {display:grid;gap:18px;grid-template-columns:minmax(0,1.55fr) minmax(260px,1fr)}
+.nx-chart {
+  height:148px;display:flex;align-items:flex-end;padding:0 6px;margin:14px 0 9px;border-bottom:1px solid var(--border-strong);
+  background:repeating-linear-gradient(to top,transparent 0 36px,var(--border) 36px 37px)
+}
+.nx-chart div {position:relative;flex:1;background:linear-gradient(var(--signal),color-mix(in srgb,var(--signal) 42%,transparent));border-radius:5px 5px 0 0;max-width:40px;margin:auto auto 0}
+.nx-chart div:hover {background:var(--accent)}
+.nx-chart span {font:11px var(--font-mono);position:absolute;left:50%;transform:translateX(-50%);top:-17px}
+.nx-coverage {justify-content:center;gap:22px;min-height:190px}
+.nx-coverage>div:first-child {width:124px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--signal) var(--percent),var(--border) 0)}
+.nx-coverage b {width:82%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:var(--surface);font-size:24px}
+.nx-panel .nx-row {width:100%;border-top:1px solid var(--border);margin-top:12px;padding:13px 0 1px}
+.nx-row strong,.nx-picker strong,.nx-file>div:first-of-type {flex:1;min-width:0;font-weight:500}
+.nx-row small {max-width:45%}
+.nx-page em {font:500 11px var(--font-mono);border-radius:6px;background:var(--warning-soft);color:var(--warning);padding:5px 8px}
+.nx-page em.indexed {background:var(--signal-soft);color:var(--signal)}
+.nx-panel .nx-bar {display:block;width:100%;margin-top:18px;padding:0;font-size:13px}
+.nx-bar strong {float:right}
+.nx-bar i {display:block;margin-top:6px;height:5px;background:var(--signal);border-radius:6px}
+.nx-bar:hover i {background:var(--accent)}
+.nx-assets {grid-template-columns:minmax(185px, .48fr) minmax(0,1fr);align-items:start}
+.nx-picker {padding:8px;max-height:72dvh;overflow:auto}
+.nx-picker button {width:100%;padding:14px 12px;gap:8px;border-radius:10px;overflow-wrap:anywhere}
+.nx-picker button[aria-pressed=true],.nx-picker button:hover {background:var(--signal-soft)}
+.nx-stack {display:grid;gap:16px;min-width:0}
+.nx-asset {background:linear-gradient(115deg,var(--surface),var(--signal-soft))}
+.nx-asset .nx-tools {margin-top:20px}
+.nx-asset .nx-link {padding:10px 12px}
+.nx-tags {gap:6px;flex-wrap:wrap;margin-top:9px}
+.nx-tags+h3 {margin-top:22px}
+.nx-tags button {font:500 12px var(--font-mono);padding:6px 9px;color:var(--signal);background:var(--signal-soft);border-radius:7px}
+.nx-tags button:hover {outline:1px solid currentColor}
+.nx-page .nx-drop {display:grid;justify-items:center;gap:6px;border:1px dashed var(--border-strong);border-radius:16px;padding:24px;background:var(--surface);text-align:center}
+.nx-drop span {font-size:12px;color:var(--muted)}
+.nx-drop svg {color:var(--accent);margin-bottom:4px}
+.nx-file {border-top:1px solid var(--border);padding:16px 0;flex-wrap:wrap}
+.nx-panel header+.nx-file {margin-top:16px}
+.nx-file:last-child {padding-bottom:0}
+.nx-file small {display:block;margin-top:5px}
+.nx-file .nx-name {padding:0;overflow-wrap:anywhere}
+.nx-file .nx-tags:empty {display:none}
+.nx-file .nx-tools button {padding:8px}
+.app .graph-view {padding:0 clamp(18px,3vw,48px) 28px}
+.app .graph-view .view-header {padding:28px 0 18px}
+.app .graph-view .view-subtitle {margin-top:8px}
+.nx-graph-tools {margin-bottom:14px}
+.nx-graph-tools select {max-width:min(225px,100%)}
+.app .graph-body {gap:14px}
+.app .graph-canvas-wrap {background-color:var(--surface);background-image:radial-gradient(var(--border) .9px,transparent 1px);background-size:18px 18px;border-radius:18px}
+.app .graph-svg {height:clamp(400px,calc(100dvh - 265px),820px)}
+.app .graph-detail-panel {background:var(--surface);margin:0;max-width:100%;width:295px;padding:18px;border-radius:16px;overflow-wrap:anywhere}
+.graph-detail-panel .nx-stack {margin:16px 0;font-size:13px}
+.nx-relation {border-top:1px solid var(--border);margin-top:8px;padding:6px 0}
+.nx-relation button {overflow-wrap:anywhere;display:block;max-width:100%}
+.nx-stack summary {cursor:pointer}
+@media(max-width:1050px) {
+  .nx-grid {grid-template-columns:1fr}
+  .nx-metrics {grid-template-columns:repeat(2,1fr)}
+  .nx-assets {grid-template-columns:1fr}
+  .nx-picker {max-height:200px}
+}
+@media(max-width:900px) {
+  .app .graph-body .graph-canvas-wrap {width:100%;flex:auto}
+  .app .graph-body .graph-detail-panel {width:100%}
+}
+@media(max-width:800px) {
+  .nx-page {padding:18px 15px;gap:14px}
+  .nx-heading,.app .graph-view .view-header {padding-left:45px}
+  .nx-heading {flex-wrap:wrap}
+  .nx-panel,.nx-metrics button {padding:16px}
+  .nx-grid,.nx-metrics {gap:10px}
+  .app .sidebar {overflow:auto}
+  .app .chat-sessions {min-height:170px}
+  .nx-file>div:first-of-type {min-width:65%}
+  .nx-row {flex-wrap:wrap}
+  .nx-row strong {min-width:95px}
+  .nx-heading h1 {font-size:26px}
+  .nx-heading small {font-size:9px}
+  .app .nx-heading button {padding:8px}
+}
+
