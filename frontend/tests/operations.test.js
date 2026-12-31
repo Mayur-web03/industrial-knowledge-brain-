@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { trend, controls, relatedLessons } from "../src/operations.js";
+import { trend, controls, relatedLessons, sourceAvailable } from "../src/operations.js";
 
 const rows = [1,2,3].map(n => ({
   id:n,asset:"P1",kind:"reading",metric:"vibration",value:n,threshold:4,observed:"2026-01-0"+n,
@@ -43,4 +43,14 @@ test("surface reviewed lessons only, prioritizing matching assets", () => {
   const rows = [lesson,{...lesson,asset:"P2"},{...lesson,kind:"analysis"}];
   assert.deepEqual(relatedLessons(rows,"P1","vibration").map(r => r.asset),["P1","P2"]);
   assert.deepEqual(relatedLessons(rows,"P2","").map(r => r.asset),["P2"]);
+});
+
+test("removed assets remain auditable and changed PDF citations stay closed", () => {
+  const old = {kind:"review",asset:"Retired",check:"service",source:"a.pdf",source_date:"first"};
+  const rows = controls([], [old]);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].asset.archived,true);
+  assert.equal(rows[0].stale,true);
+  assert.equal(sourceAvailable(old,[{filename:"a.pdf",upload_date:"second"}]),false);
+  assert.equal(sourceAvailable(old,[{filename:"a.pdf",upload_date:"first"}]),true);
 });
