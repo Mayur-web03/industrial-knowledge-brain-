@@ -60,6 +60,30 @@ class AuthTests(unittest.TestCase):
             clock.time.return_value = 180
             limits.limit("login-account", self.creds["email"], 8)
 
+    def test_stream_endpoint(self):
+        import json
+        from unittest.mock import Mock
+        res = self.client.post("/auth/signup", json=dict(self.signup, email="chat@example.org",
+                                                        industry_code="CHAT01"))
+        headers = {"Authorization": "Bearer " + res.json()["token"]}
+        self.assertIn(self.client.post("/ask/stream", json={"query": "Q"}).status_code, (401, 403))
+        turn = {"role": "user", "content": "Pump"}
+        for history in [[turn] * 9, [dict(turn, role="system")]]:
+            bad = self.client.post("/ask/stream", headers=headers, json={"query": "Q", "history": history})
+            self.assertEqual(bad.status_code, 422)
+        service = Mock()
+        service.stream.return_value = iter([{"type": "delta", "text": "A"}, {"type": "done", "answer": "A"}])
+        with patch("app.get_pipeline_for_industry", return_value=service) as factory:
+            response = self.client.post("/ask/stream", headers=headers, json={"query": "Q", "history": [turn]})
+            factory.assert_called_once_with("CHAT01")
+            service.stream.assert_called_once_with("Q", [turn], 5, 1)
+            self.assertEqual([json.loads(x)["type"] for x in response.iter_lines()], ["delta", "done"])
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            service.stream.side_effect = RuntimeError("private detail")
+            failed = self.client.post("/ask/stream", headers=headers, json={"query": "Q"})
+            self.assertEqual(failed.json()["type"], "error")
+            self.assertNotIn("private detail", failed.text)
+
     def test_reserved_workspace(self):
         payload = dict(self.signup, industry_code="IND0001")
         self.assertEqual(self.client.post("/auth/signup", json=payload).status_code, 409)
