@@ -516,8 +516,8 @@ export default function ChatView({
           {uploadStatus.status === "error" && <span>✕</span>}
           <span className="upload-toast-text">
             {uploadStatus.status === "uploading" && `Uploading ${uploadStatus.filename}...`}
-            {uploadStatus.status === "success" && `${uploadStatus.filename} added to knowledge base`}
-            {uploadStatus.status === "error" && `Failed to upload ${uploadStatus.filename}`}
+            {uploadStatus.status === "success" && `${uploadStatus.filename} · ${uploadStatus.message}`}
+            {uploadStatus.status === "error" && `${uploadStatus.filename} · ${uploadStatus.message || "Upload failed"}`}
           </span>
         </div>
       )}
