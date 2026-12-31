@@ -1,3 +1,4 @@
+from __future__ import annotations
 import io
 import json
 import os
@@ -11,11 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from pypdf import PdfReader
-from docx import Document as DocxDocument
 
 # Google API Imports
-from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 from database import Base, engine
@@ -23,12 +21,8 @@ from auth.auth_routes import router as auth_router
 from auth.auth_utils import get_current_user
 
 sys.path.append(os.path.dirname(__file__))
-from chatbot.rag_pipeline import RAGPipeline
-from vector_store.embedder import VectorStoreManager
 from knowledge_graph.graph_queries import get_flagged_equipment, get_cascading_risk
-from knowledge_graph.graph_builder import KnowledgeGraphBuilder
 from knowledge_graph.flag_cache import cached_flags
-from ingestion.entity_extractor import extract_entities
 
 Base.metadata.create_all(bind=engine)
 
@@ -62,12 +56,14 @@ _vector_store_cache: dict[str, VectorStoreManager] = {}
 
 
 def get_pipeline_for_industry(industry_code: str) -> RAGPipeline:
+    from chatbot.rag_pipeline import RAGPipeline
     if industry_code not in _pipeline_cache:
         _pipeline_cache[industry_code] = RAGPipeline(industry_code)
     return _pipeline_cache[industry_code]
 
 
 def get_vector_store_for_industry(industry_code: str) -> VectorStoreManager:
+    from vector_store.embedder import VectorStoreManager
     if industry_code not in _vector_store_cache:
         _vector_store_cache[industry_code] = VectorStoreManager(industry_code)
     return _vector_store_cache[industry_code]
@@ -170,6 +166,8 @@ def _remove_document_metadata(industry_code: str, filename: str):
 
 
 def extract_text(filename: str, content: bytes) -> str:
+    from pypdf import PdfReader
+    from docx import Document as DocxDocument
     ext = filename.lower().rsplit(".", 1)[-1]
 
     if ext == "txt":
@@ -189,6 +187,8 @@ def extract_text(filename: str, content: bytes) -> str:
 # ---------- Knowledge-graph build helper ----------
 
 def _extend_knowledge_graph(industry_code: str, documents: dict):
+    from knowledge_graph.graph_builder import KnowledgeGraphBuilder
+    from ingestion.entity_extractor import extract_entities
     processed_dir = get_processed_dir(industry_code)
     graph_path = os.path.join(processed_dir, "knowledge_graph.json")
     entities_path = os.path.join(processed_dir, "all_entities.json")
@@ -223,6 +223,7 @@ def _extend_knowledge_graph(industry_code: str, documents: dict):
 
 
 def _remove_document_from_knowledge_graph(industry_code: str, filename: str):
+    from knowledge_graph.graph_builder import KnowledgeGraphBuilder
     processed_dir = get_processed_dir(industry_code)
     graph_path = os.path.join(processed_dir, "knowledge_graph.json")
     entities_path = os.path.join(processed_dir, "all_entities.json")
@@ -251,6 +252,7 @@ def _remove_document_from_knowledge_graph(industry_code: str, filename: str):
 # ---------- Helper: Gmail Service Connection ----------
 
 def get_gmail_service():
+    from google.oauth2.credentials import Credentials
     token_path = os.path.join(BASE_DIR, "token.json")
     if not os.path.exists(token_path):
         raise HTTPException(
@@ -273,17 +275,26 @@ def health_check():
 
 # ---------- Document Upload Endpoint ----------
 
+def validate_filename(name):
+    if (not name or any(c in name for c in "/\\:\x00")
+            or not name.lower().endswith((".pdf", ".txt", ".docx"))):
+        raise HTTPException(400, "Use a plain PDF, TXT or DOCX filename")
+
+
 @app.post("/upload")
-async def upload_documents(files: List[UploadFile] = File(...)):
-    industry_code = DEFAULT_INDUSTRY_CODE
+def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
+    industry_code = user["industry_code"]
+    if len(files) > 10 or sum(f.size or 0 for f in files) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Upload at most 10 files and 25 MiB per request")
+    for item in files:
+        validate_filename(item.filename)
     raw_docs_dir = get_raw_docs_dir(industry_code)
-    vector_store = get_vector_store_for_industry(industry_code)
 
     results = []
     documents = {}
 
     for file in files:
-        content = await file.read()
+        content = file.file.read()
         try:
             text = extract_text(file.filename, content)
             if not text.strip():
@@ -309,7 +320,7 @@ async def upload_documents(files: List[UploadFile] = File(...)):
             })
 
     if documents:
-        vector_store.add_documents(documents)
+        get_vector_store_for_industry(industry_code).add_documents(documents)
         for filename in documents:
             _register_document(industry_code, filename, status="indexed")
 
@@ -371,15 +382,17 @@ def list_documents(user: dict = Depends(get_current_user)):
 
 @app.get("/files/{filename}")
 def get_file(filename: str, user: dict = Depends(get_current_user)):
+    validate_filename(filename)
     raw_docs_dir = get_raw_docs_dir(user["industry_code"])
     file_path = os.path.join(raw_docs_dir, filename)
     if not os.path.exists(file_path):
         raise HTTPException(404, "File not found")
-    return FileResponse(file_path)
+    return FileResponse(file_path, filename=filename, headers={"X-Content-Type-Options": "nosniff"})
 
 
 @app.delete("/documents/{filename}")
 def delete_document(filename: str, user: dict = Depends(get_current_user)):
+    validate_filename(filename)
     industry_code = user["industry_code"]
     safe_filename = os.path.basename(filename)
 
@@ -441,7 +454,7 @@ def rebuild_graph(user: dict = Depends(get_current_user)):
 
 # ---------- GMAIL SYNC ENDPOINT ----------
 
-@app.post("/gmail/sync")
+# Keep mailbox ingestion unregistered pending per-workspace OAuth.
 async def gmail_sync(user: dict = Depends(get_current_user)):
     industry_code = user["industry_code"]
     raw_docs_dir = get_raw_docs_dir(industry_code)
