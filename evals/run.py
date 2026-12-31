@@ -81,6 +81,9 @@ def main():
             if args.live or case["sources"]}
     keys = sorted(set().union(*rows.values()))
     summary = {key: mean(row[key] for row in rows.values() if key in row) for key in keys}
+    ranked = [row for row in rows.values() if "mrr@3" in row]
+    summary["hit@1"] = mean(int(row["mrr@3"] == 1) for row in ranked)
+    summary["complete_evidence@3"] = mean(int(row["recall@3"] == 1) for row in ranked)
     print(json.dumps({"mode": "live" if args.live else "lexical baseline",
                       "summary": summary, "cases": rows}, indent=2))
 
