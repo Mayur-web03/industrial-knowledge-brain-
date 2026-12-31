@@ -19,7 +19,9 @@ export function workspace(graph, records, flags) {
     const files = related(n.id, "document").map(id => byName.get(id)).filter(Boolean)
       .sort((a,b) => (b.upload_date || "").localeCompare(a.upload_date || ""));
     const procedures = [...new Set([...related(n.id, "procedure"), ...files.flatMap(d => d.procedures)])];
-    return { id: n.id, files, procedures, peers: related(n.id, "equipment"),
+    const peers = new Set([...related(n.id, "equipment"), ...files.flatMap(d => d.assets)]);
+    peers.delete(n.id);
+    return { id: n.id, files, procedures, peers: [...peers].sort(),
       alerts: flags.filter(f => f.equipment === n.id) };
   }).sort((a,b) => b.alerts.length - a.alerts.length || b.files.length - a.files.length || a.id.localeCompare(b.id));
   return { docs, assets, flags, nodes, edges, neighbors };
