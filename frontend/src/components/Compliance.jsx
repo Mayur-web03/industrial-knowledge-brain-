@@ -35,7 +35,7 @@ export default function Compliance({data,entries,save,busy,preview,focus,go}) {
   }
 
   return <>
-    <p>Internal evidence checks only. A linked document does not certify regulatory compliance. Reviews preserve the original gap.</p>
+    <p>Internal evidence checks only. A linked document does not certify regulatory compliance. Review status is tracked separately from evidence coverage.</p>
     <div className="ops-counts">
       {[["","All checks",rows.length],["gap","Evidence gaps",gaps.length],["overdue","Overdue",rows.filter(r=>r.overdue).length],
         ["stale","Changed evidence",rows.filter(r=>r.stale).length]].map(([value,name,n]) =>
@@ -63,7 +63,7 @@ export default function Compliance({data,entries,save,busy,preview,focus,go}) {
             <FileText size={15}/><strong>{d.filename}</strong><small>{d.category} · {d.status}</small></button>)}
           <button className="nx-link" onClick={() => go("documents")}>Manage supporting records</button>
         </section>
-        <form className="nx-panel ops-form" key={key(row) + "/" + row.review?.id} onSubmit={submit}>
+        {row.asset.archived ? <p>Archived equipment · Previous reviews are read-only.</p> : <form className="nx-panel ops-form" key={key(row) + "/" + row.review?.id} onSubmit={submit}>
           <h3>Record review</h3>
           <label>Owner<input name="owner" required maxLength={120} defaultValue={row.review?.owner}/></label>
           <label>Due date<input name="due" type="date" required defaultValue={row.review?.due || today()}/></label>
@@ -75,7 +75,7 @@ export default function Compliance({data,entries,save,busy,preview,focus,go}) {
           </select></label>
           <label>Review notes<textarea name="note" required maxLength={1600}/></label>
           <button className="nx-action" disabled={busy}>Save review</button>
-        </form>
+        </form>}
         {!!row.log.length && <section className="nx-panel"><h3>Review history</h3>
           {row.log.map(r => <article className="ops-log" key={r.id}><strong>{r.owner} · {r.state}</strong>
             <p>{r.note}</p><small>Due {r.due} · Saved {r.created.slice(0,10)} by #{r.author} {r.source}</small></article>)}
