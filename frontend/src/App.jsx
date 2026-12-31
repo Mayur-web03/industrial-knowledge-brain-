@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import { askBrain, checkHealth, fetchFlags } from "./api";
+import { streamBrain, checkHealth, fetchFlags, logoutUser } from "./api";
 import {
   loadSessions,
   saveSessions,
@@ -11,12 +11,14 @@ import {
 } from "./utils/chatStorage";
 import Sidebar from "./components/Sidebar";
 import ChatView from "./components/ChatView";
-import DocumentsView from "./components/DocumentsView";
+import Workspace from "./components/Workspace";
+import "./styles/workspace.css";
 import GraphView from "./components/GraphView";
 import FlaggedView from "./components/FlaggedView";
 import AuthGate from "./components/AuthGate";
 import Home from "./components/Home";
 
+const WORKSPACE_VIEWS = ["overview","documents","assets","maintenance","analysis","compliance","lessons"];
 const FLAGS_DISMISSED_KEY = "ikb-flags-dismissed-ids";
 
 function flagKey(f) {
@@ -24,7 +26,16 @@ function flagKey(f) {
 }
 
 function MainApp({ token, industryName, onLogout }) {
-  const [view, setView] = useState("chat");
+  const [view, changeView] = useState("overview");
+  const [focus, setFocus] = useState("");
+  function setView(next, id = "") {
+    changeView(next);
+    setFocus(id);
+    if (next === "chat" && id) {
+      handleNewChat();
+      setInput(id);
+    }
+  }
   const [theme, setTheme] = useState(() => localStorage.getItem("ikb-theme") || "dark");
 
   const [sessions, setSessions] = useState(() => {
@@ -53,6 +64,9 @@ function MainApp({ token, industryName, onLogout }) {
   });
 
   const streamRef = useRef(null);
+  const pending = useRef(null);
+  const [draft, setDraft] = useState(null);
+  useEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => {
     if (sessions.length === 0) {
@@ -104,19 +118,20 @@ function MainApp({ token, industryName, onLogout }) {
       .then(() => setBackendOnline(true))
       .catch(() => setBackendOnline(false));
 
+    if (WORKSPACE_VIEWS.includes(view)) return;
     fetchFlags()
       .then(updateFlagsSafely)
       .catch((err) => {
         if (err.message?.includes("401")) onLogout();
         setFlags([]);
       });
-  }, [updateFlagsSafely, onLogout]);
+  }, [updateFlagsSafely, onLogout, view]);
 
   useEffect(() => {
     if (streamRef.current) {
       streamRef.current.scrollTop = streamRef.current.scrollHeight;
     }
-  }, [messages, loading]);
+  }, [messages, loading, draft]);
 
   const appendMessageToSession = useCallback((sessionId, message) => {
     setSessions((prev) =>
@@ -134,7 +149,7 @@ function MainApp({ token, industryName, onLogout }) {
 
   const handleSend = useCallback(
     async (query) => {
-      if (!query.trim() || loading || !activeSessionId) return;
+      if (!query.trim() || pending.current || !activeSessionId) return;
       const sessionId = activeSessionId;
 
       appendMessageToSession(sessionId, { role: "user", text: query });
@@ -142,35 +157,38 @@ function MainApp({ token, industryName, onLogout }) {
       setLoading(true);
 
       try {
-        const data = await askBrain(query);
+        const controller = new AbortController();
+        pending.current = controller;
+        setDraft({ sessionId, text: "" });
+        const data = await streamBrain(query, messages, controller.signal, (event) => {
+          setDraft((last) => ({
+            sessionId, text: (last?.text || "") + (event.text || ""),
+            checking: event.type === "checking",
+          }));
+        });
         appendMessageToSession(sessionId, {
           role: "assistant",
           text: data.answer,
           sources: data.sources,
+          citations: data.citations,
           confidence: data.confidence,
           confidenceReason: data.confidence_reason,
           compliance_gaps: data.compliance_gaps,
         });
         setBackendOnline(true);
 
-        try {
-          const freshFlags = await fetchFlags();
-          updateFlagsSafely(freshFlags);
-        } catch {
-          // silently ignore
-        }
       } catch (err) {
         appendMessageToSession(sessionId, {
-          role: "assistant",
-          error: true,
-          text: `Couldn't reach the backend (${err.message}). Make sure uvicorn is running on port 8000.`,
+          role: "assistant", error: true,
+          text: err.name === "AbortError" ? "Response stopped." : err.message,
         });
-        setBackendOnline(false);
       } finally {
+        pending.current = null;
+        setDraft(null);
         setLoading(false);
       }
     },
-    [loading, activeSessionId, appendMessageToSession, updateFlagsSafely]
+    [messages, activeSessionId, appendMessageToSession]
   );
 
   function handleSubmit(e) {
@@ -187,16 +205,17 @@ function MainApp({ token, industryName, onLogout }) {
     setSessions((prev) => [fresh, ...prev]);
     setActiveSessionId(fresh.id);
     setInput("");
-    setView("chat");
+    changeView("chat");
   }
 
   function handleSwitchSession(id) {
     setActiveSessionId(id);
     setInput("");
-    setView("chat");
+    changeView("chat");
   }
 
   function handleDeleteSession(id) {
+    if (draft?.sessionId === id) pending.current?.abort();
     setSessions((prev) => {
       const remaining = prev.filter((s) => s.id !== id);
       if (remaining.length === 0) {
@@ -248,6 +267,8 @@ function MainApp({ token, industryName, onLogout }) {
             input={input}
             setInput={setInput}
             loading={loading}
+            draft={draft?.sessionId === activeSessionId ? draft : null}
+            onStop={() => pending.current?.abort()}
             flags={visibleFlags}
             flagsExpanded={flagsExpanded}
             setFlagsExpanded={setFlagsExpanded}
@@ -259,8 +280,9 @@ function MainApp({ token, industryName, onLogout }) {
             sessionTitle={activeSession?.title}
           />
         )}
-        {view === "documents" && <DocumentsView />}
-        {view === "graph" && <GraphView />}
+        {WORKSPACE_VIEWS.includes(view) &&
+          <Workspace key={view} view={view} focus={focus} go={setView} updateFlags={updateFlagsSafely} industryName={industryName}/>}
+        {view === "graph" && <GraphView focus={focus} go={setView} />}
         {view === "flagged" && <FlaggedView flags={flags} />}
       </main>
     </div>
@@ -289,10 +311,9 @@ function AppRoutes() {
   );
 
   const handleLogout = useCallback(() => {
-    localStorage.removeItem("ikb-token");
-    localStorage.removeItem("ikb-industry-code");
-    localStorage.removeItem("ikb-industry-name");
-    localStorage.removeItem("ikb-user-email");
+    logoutUser().then((revoked) => {
+      if (!revoked) window.alert("Signed out on this device. The server could not confirm session revocation.");
+    });
     setToken(null);
     setIndustryName("");
     navigate("/");

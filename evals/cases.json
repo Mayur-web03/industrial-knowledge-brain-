@@ -92,5 +92,205 @@
     "query": "Who signed the 2031 inspection of Compressor-999?",
     "sources": [],
     "facts": []
+  },
+  {
+    "id": "warning",
+    "query": "How far in advance were elevated vibrations logged before the Boiler-3 incident?",
+    "sources": [
+      "Incident_Report_Boiler3.pdf"
+    ],
+    "facts": [
+      "12 days"
+    ]
+  },
+  {
+    "id": "handoff",
+    "query": "What prevented the Boiler-3 maintenance work order from being triggered?",
+    "sources": [
+      "Incident_Report_Boiler3.pdf"
+    ],
+    "facts": [
+      "manual handoff gap"
+    ]
+  },
+  {
+    "id": "severity",
+    "query": "How severe was the Boiler-3 shutdown according to the incident report?",
+    "sources": [
+      "Incident_Report_Boiler3.pdf"
+    ],
+    "facts": [
+      "Moderate"
+    ]
+  },
+  {
+    "id": "valve",
+    "query": "Which defect was observed on Valve 22?",
+    "sources": [
+      "Inspection_Report_Pump101_Valve22.pdf"
+    ],
+    "facts": [
+      "seal wear"
+    ]
+  },
+  {
+    "id": "replace",
+    "query": "When was the Valve-22 seal scheduled for replacement?",
+    "sources": [
+      "Inspection_Report_Pump101_Valve22.pdf"
+    ],
+    "facts": [
+      "next planned shutdown"
+    ]
+  },
+  {
+    "id": "night",
+    "query": "What is the report ID of the night shift inspection?",
+    "sources": [
+      "Inspection_Report_Pump101_Valve22.pdf"
+    ],
+    "facts": [
+      "IR-2024-031"
+    ]
+  },
+  {
+    "id": "tool",
+    "query": "What tool did the January Pump101 maintenance team use for vibration analysis?",
+    "sources": [
+      "Maintenance_Report_Pump101.pdf"
+    ],
+    "facts": [
+      "portable analyzer"
+    ]
+  },
+  {
+    "id": "lubricant",
+    "query": "What did the January maintenance team do about Pump-101 bearing lubrication?",
+    "sources": [
+      "Maintenance_Report_Pump101.pdf"
+    ],
+    "facts": [
+      "topped up"
+    ]
+  },
+  {
+    "id": "followup",
+    "query": "Within how long was a follow-up inspection recommended in the January maintenance report?",
+    "sources": [
+      "Maintenance_Report_Pump101.pdf"
+    ],
+    "facts": [
+      "7 days"
+    ]
+  },
+  {
+    "id": "march-id",
+    "query": "Give the March Pump104 maintenance report identifier.",
+    "sources": [
+      "Maintenance_Report_Pump104.pdf"
+    ],
+    "facts": [
+      "MR-2024-022"
+    ]
+  },
+  {
+    "id": "escalated",
+    "query": "How quickly was Pump-104 escalated to the supervisor?",
+    "sources": [
+      "Maintenance_Report_Pump104.pdf"
+    ],
+    "facts": [
+      "2 hours"
+    ]
+  },
+  {
+    "id": "diagnostics",
+    "query": "What was scheduled for detailed diagnostics on Pump 104?",
+    "sources": [
+      "Maintenance_Report_Pump104.pdf"
+    ],
+    "facts": [
+      "Vibration analysis"
+    ]
+  },
+  {
+    "id": "retention",
+    "query": "How long are near-miss records kept according to OISD105?",
+    "sources": [
+      "Regulatory_Guideline_OISD105.pdf"
+    ],
+    "facts": [
+      "5 years"
+    ]
+  },
+  {
+    "id": "fleet",
+    "query": "What audit does the guideline require after repeated vibration anomalies across similar equipment?",
+    "sources": [
+      "Regulatory_Guideline_OISD105.pdf"
+    ],
+    "facts": [
+      "fleet-wide audit"
+    ]
+  },
+  {
+    "id": "scope",
+    "query": "Which directorate published the rotating equipment guideline?",
+    "sources": [
+      "Regulatory_Guideline_OISD105.pdf"
+    ],
+    "facts": [
+      "Oil Industry Safety Directorate"
+    ]
+  },
+  {
+    "id": "effective",
+    "query": "When did procedure SP45 become effective?",
+    "sources": [
+      "Safety_Procedure_SP45.pdf"
+    ],
+    "facts": [
+      "1 April 2023"
+    ]
+  },
+  {
+    "id": "deadline",
+    "query": "What is the escalation deadline for warning readings under SP-45?",
+    "sources": [
+      "Safety_Procedure_SP45.pdf"
+    ],
+    "facts": [
+      "4 hours"
+    ]
+  },
+  {
+    "id": "two-engineers",
+    "query": "Name the engineers who performed the January and March pump maintenance checks.",
+    "sources": [
+      "Maintenance_Report_Pump101.pdf",
+      "Maintenance_Report_Pump104.pdf"
+    ],
+    "facts": [
+      "Rajesh Kumar",
+      "Anita Sharma"
+    ]
+  },
+  {
+    "id": "two-ids",
+    "query": "Identify the reports for the Boiler-3 shutdown and Valve-22 night inspection.",
+    "sources": [
+      "Incident_Report_Boiler3.pdf",
+      "Inspection_Report_Pump101_Valve22.pdf"
+    ],
+    "facts": [
+      "INC-2023-089",
+      "IR-2024-031"
+    ]
+  },
+  {
+    "id": "serial",
+    "query": "What is the manufacturer serial number of Valve-22?",
+    "sources": [],
+    "facts": []
   }
 ]

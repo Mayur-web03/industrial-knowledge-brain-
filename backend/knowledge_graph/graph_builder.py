@@ -11,6 +11,7 @@ class KnowledgeGraphBuilder:
         Adds a document and its extracted entities as nodes,
         and creates relationships (edges) between them.
         """
+        self.remove_document(doc_name)
         # Add the document itself as a node
         self.graph.add_node(doc_name, type="document")
 
@@ -46,6 +47,18 @@ class KnowledgeGraphBuilder:
                     source_doc=doc_name
                 )
 
+    def remove_document(self, name):
+        # Keep independent references to this ID and evidence from other files.
+        affected = set()
+        for a, b, key, meta in list(self.graph.edges(keys=True, data=True)):
+            if a == name or meta.get("source_doc") == name:
+                affected.update((a, b))
+                self.graph.remove_edge(a, b, key)
+        affected.add(name)
+        for node in affected:
+            if node in self.graph and self.graph.degree(node) == 0:
+                self.graph.remove_node(node)
+
     def get_related_entities(self, entity_name: str, depth: int = 1) -> list:
         """
         Returns entities connected to a given entity within N hops.
@@ -80,7 +93,7 @@ class KnowledgeGraphBuilder:
         """Loads a graph from a JSON file."""
         with open(filepath, "r") as f:
             data = json.load(f)
-        self.graph = nx.node_link_graph(data)
+        self.graph = nx.node_link_graph(data, edges="edges" if "edges" in data else "links")
 
     def print_summary(self):
         print(f"Total nodes: {self.graph.number_of_nodes()}")

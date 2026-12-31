@@ -1,3 +1,4 @@
+import { historyFor, readAnswer } from "./stream";
 const API_BASE_URL = (import.meta.env.VITE_API_BASE || "http://localhost:8000").replace(/\/+$/, "");
 const GMAIL_API_BASE = (import.meta.env.VITE_GMAIL_API_BASE || API_BASE_URL).replace(/\/+$/, "");
 
@@ -17,7 +18,7 @@ function handleAuthFailure(res) {
     localStorage.removeItem("ikb-industry-code");
     localStorage.removeItem("ikb-industry-name");
     localStorage.removeItem("ikb-user-email");
-    window.location.href = "/login.html";
+    window.location.href = "/auth";
   }
 }
 
@@ -64,11 +65,14 @@ export async function signupUser(email, password, industry_name, industry_code) 
 }
 
 export function logoutUser() {
+  const pending = fetch(`${API_BASE_URL}/auth/logout`, {
+    method: "POST", headers: authHeaders(), keepalive: true,
+  }).then((res) => res.ok || res.status === 401).catch(() => false);
   localStorage.removeItem("ikb-token");
   localStorage.removeItem("ikb-industry-code");
   localStorage.removeItem("ikb-industry-name");
   localStorage.removeItem("ikb-user-email");
-  window.location.href = "/login.html";
+  return pending;
 }
 
 // ---- Gmail Sync Endpoint (Uses dedicated GMAIL_API_BASE) ----
@@ -172,7 +176,75 @@ export async function fetchDocuments() {
   return res.json();
 }
 
-export function getDocumentUrl(filename) {
-  const token = localStorage.getItem("ikb-token");
-  return `${API_BASE_URL}/files/${encodeURIComponent(filename)}?token=${token}`;
+export async function streamBrain(query, messages, signal, update) {
+  const response = await fetch(API_BASE_URL + "/ask/stream", {
+    method: "POST", signal,
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ query, history: historyFor(messages) }),
+  });
+  handleAuthFailure(response);
+  if (response.status === 429) throw new Error("Please retry in " + response.headers.get("Retry-After") + " seconds.");
+  if (!response.ok) throw new Error("Unable to start an answer. Please try again.");
+  return readAnswer(response.body, update);
+}
+
+export async function fetchPdf(name, signal) {
+  const response = await fetch(API_BASE_URL + "/files/" + encodeURIComponent(name),
+    { headers: authHeaders(), signal });
+  handleAuthFailure(response);
+  if (!response.ok || !response.headers.get("Content-Type")?.startsWith("application/pdf")) {
+    throw new Error("This PDF is unavailable. It may have been removed.");
+  }
+  return response.blob();
+}
+
+export async function downloadRecord(name) {
+  const res = await fetch(API_BASE_URL + "/files/" + encodeURIComponent(name), {headers:authHeaders()});
+  handleAuthFailure(res);
+  if (!res.ok) throw new Error("Document unavailable");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+export async function reindexDocument(name) {
+  const response = await fetch(API_BASE_URL + "/documents/" + encodeURIComponent(name) + "/reindex",
+    {method:"POST", headers:authHeaders()});
+  handleAuthFailure(response);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.detail || "Reindex failed. Please retry.");
+  }
+  return response.json();
+}
+
+async function operationsRequest(path, payload, signal) {
+  const response = await fetch(API_BASE_URL + "/operations" + path, {
+    method: payload ? "POST" : "GET", signal,
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  handleAuthFailure(response);
+  if (response.status === 429) throw new Error("Retry in " + response.headers.get("Retry-After") + " seconds.");
+  if (!response.ok) {
+    const { detail } = await response.json().catch(() => ({}));
+    const message = Array.isArray(detail) ? detail[0]?.msg : detail;
+    throw new Error(message || "Could not access operations records.");
+  }
+  return response;
+}
+
+export async function fetchJournal() {
+  return (await (await operationsRequest("")).json()).entries;
+}
+
+export async function saveRecord(record) {
+  return (await operationsRequest("", record)).json();
+}
+
+export async function analyzeIncident(asset, symptom, signal, update) {
+  const response = await operationsRequest("/analysis", { asset, symptom }, signal);
+  return readAnswer(response.body, update);
 }

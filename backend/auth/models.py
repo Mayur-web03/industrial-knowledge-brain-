@@ -14,3 +14,9 @@ class User(Base):
     hashed_password = Column(String, nullable=False)
     industry_id = Column(Integer, ForeignKey("industries.id"))
     role = Column(String, default="member")
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    expires = Column(Integer, nullable=False, index=True)

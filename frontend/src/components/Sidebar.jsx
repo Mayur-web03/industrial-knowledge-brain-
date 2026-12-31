@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Activity, ScanSearch, ShieldCheck, NotebookText, LayoutDashboard, Cog, Boxes, MessagesSquare, Network, Files, TriangleAlert, Sun, Moon, LogOut, Menu, X } from "lucide-react";
 import Truncate from "./Truncate";
 
 export default function Sidebar({
@@ -5,51 +7,64 @@ export default function Sidebar({
   sessions, activeSessionId, onNewChat, onSwitchSession, onDeleteSession,
   industryName, onLogout,
 }) {
+  const [open, setOpen] = useState(false);
   const navItems = [
-    { id: "chat", label: "Chat", icon: "💬" },
-    { id: "graph", label: "Graph", icon: "🕸" },
-    { id: "documents", label: "Documents", icon: "📄" },
-    { id: "flagged", label: "Flagged", icon: "⚠" },
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "assets", label: "Asset intelligence", icon: Cog },
+    { id: "chat", label: "Copilot", icon: MessagesSquare },
+    { id: "graph", label: "Knowledge graph", icon: Network },
+    { id: "documents", label: "Documents", icon: Files },
+    { id: "maintenance", label: "Maintenance", icon: Activity },
+    { id: "analysis", label: "Root cause analysis", icon: ScanSearch },
+    { id: "compliance", label: "Compliance center", icon: ShieldCheck },
+    { id: "lessons", label: "Lessons learned", icon: NotebookText },
+    { id: "flagged", label: "Equipment alerts", icon: TriangleAlert },
   ];
 
-  return (
-    <aside className="sidebar">
+  return <>
+    <button className="nav-trigger" aria-expanded={open} aria-label="Toggle navigation" onClick={() => setOpen(!open)}>
+      {open ? <X size={20}/> : <Menu size={20}/>}
+    </button>
+    {open && <button className="nav-scrim" aria-label="Close navigation" onClick={() => setOpen(false)}/>}
+    <aside className={open ? "sidebar expanded" : "sidebar"} onKeyDown={e => e.key === "Escape" && setOpen(false)}>
       <div className="sidebar-top">
         <div className="brand">
-          <span className="brand-dot" />
-          <span className="brand-name">{industryName || "Industrial Nexus"}</span>
+          <Boxes size={27}/>
+          <div><strong>Industrial Nexus</strong><small>{industryName || "Workspace"}</small></div>
         </div>
       </div>
 
       <nav className="sidebar-nav">
         {navItems.map((item) => (
+          <div key={item.id}>
+          {item.id === "maintenance" && <small className="ops-label">Operations</small>}
           <button
-            key={item.id}
             className={`nav-item ${view === item.id ? "active" : ""}`}
-            onClick={() => setView(item.id)}
+            onClick={() => { setView(item.id); setOpen(false); }}
           >
-            <span className="nav-icon">{item.icon}</span>
+            <span className="nav-icon"><item.icon size={17}/></span>
             <span>{item.label}</span>
             {item.id === "flagged" && flagCount > 0 && (
               <span className="nav-badge">{flagCount}</span>
             )}
-          </button>
+          </button></div>
         ))}
       </nav>
 
       {view === "chat" && (
         <div className="chat-sessions">
-          <button className="new-chat-btn" onClick={onNewChat}>
+          <button className="new-chat-btn" onClick={() => { onNewChat(); setOpen(false); }}>
             <span className="new-chat-icon">+</span>
             <span>New Chat</span>
           </button>
 
+          <small>Recent chats</small>
           <div className="session-list">
             {sessions.map((s) => (
               <div
                 key={s.id}
                 className={`session-item ${s.id === activeSessionId ? "active" : ""}`}
-                onClick={() => onSwitchSession(s.id)}
+                onClick={() => { onSwitchSession(s.id); setOpen(false); }}
               >
                 <Truncate text={s.title} maxLength={26} className="session-title" />
                 <button
@@ -71,18 +86,18 @@ export default function Sidebar({
 
       <div className="sidebar-bottom">
         <button className="theme-toggle" onClick={toggleTheme}>
-          <span>{theme === "light" ? "🌙" : "☀️"}</span>
+          {theme === "light" ? <Moon size={16}/> : <Sun size={16}/>}
           <span>{theme === "light" ? "Dark mode" : "Light mode"}</span>
         </button>
         <button className="theme-toggle" onClick={onLogout}>
-          <span>🚪</span>
+          <LogOut size={16}/>
           <span>Logout</span>
         </button>
         <div className="backend-status">
           <span className={`status-dot ${backendOnline === false ? "offline" : ""}`} />
-          <span>{backendOnline === false ? "Backend offline" : "Backend online"}</span>
+          <span>{backendOnline == null ? "Connecting" : backendOnline ? "Connected" : "Offline"}</span>
         </div>
       </div>
     </aside>
-  );
+  </>;
 }

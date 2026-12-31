@@ -1,196 +1,101 @@
-import { useRef, useState, useCallback, useEffect } from "react";
-import { uploadFiles, fetchDocuments, deleteDocument, syncGmail } from "../api";
+import { useRef, useState } from "react";
+import { FileText, UploadCloud, Trash2, Download, Network, RotateCw } from "lucide-react";
+import { uploadFiles, deleteDocument, downloadRecord, reindexDocument } from "../api";
 
-function formatDate(iso) {
-  if (!iso) return "";
-  try {
-    return new Date(iso).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return iso;
+export default function DocumentsView({ data, focus, refresh, go, preview }) {
+  const [query,setQuery] = useState("");
+  const [category,setCategory] = useState(focus || "");
+  const [status,setStatus] = useState("");
+  const [sort,setSort] = useState("recent");
+  const [busy,setBusy] = useState("");
+  const [drag,setDrag] = useState(false);
+  const [notice,setNotice] = useState([]);
+  const [retry,setRetry] = useState([]);
+  const picker = useRef(null);
+  const docs = data.docs.filter(d => (!category || d.category === category) &&
+    (!status || d.status === status) &&
+    [d.filename,...d.assets,...d.procedures].join(" ").toLowerCase().includes(query.toLowerCase().trim()));
+  if (sort === "name") docs.sort((a,b) => a.filename.localeCompare(b.filename));
+  if (sort === "size") docs.sort((a,b) => b.size - a.size);
+
+  async function upload(input) {
+    const files = Array.from(input);
+    if (busy || !files.length) return;
+    if (files.length > 10 || files.reduce((n,f) => n + f.size,0) > 25*1024*1024) {
+      setNotice(["Choose up to 10 files totaling 25 MiB or less."]); return;
+    }
+    const collisions = files.filter(f => data.docs.some(d => d.filename === f.name));
+    if (collisions.length && !window.confirm("Replace the existing files if their content changed? " + collisions.map(f => f.name).join(", "))) return;
+    setNotice([]); setBusy("Processing " + files.length + " files…"); setRetry([]);
+    try {
+      const {results} = await uploadFiles(files);
+      setNotice(results.map(r => r.filename + " · " + (r.message || (r.status === "partial" ? "Searchable, graph incomplete" : r.status))));
+      setRetry(files.filter(f => results.some(r => r.filename === f.name && ["partial","error"].includes(r.status))));
+      await refresh();
+    } catch (err) {
+      setNotice([err.message]); setRetry(files);
+    } finally { setBusy(""); }
   }
-}
-
-export default function DocumentsView() {
-  const [docs, setDocs] = useState([]);
-  const [dragOver, setDragOver] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [deletingFile, setDeletingFile] = useState(null);
-  const [syncing, setSyncing] = useState(false);
-  const fileInputRef = useRef(null);
-
-  const loadDocuments = useCallback(async () => {
+  async function reindex(name) {
+    setBusy("Refreshing the index…"); setNotice([]); setRetry([]);
     try {
-      const data = await fetchDocuments();
-      setDocs(
-        (data.documents || []).map((d) => ({
-          filename: d.filename,
-          status: d.status,
-          upload_date: d.upload_date,
-        }))
-      );
-    } catch (err) {
-      console.error("Failed to load documents:", err);
-    } finally {
-      setInitialLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadDocuments();
-  }, [loadDocuments]);
-
-  const handleGmailSync = async () => {
-    setSyncing(true);
-    try {
-      await syncGmail();
-      alert("Gmail synced successfully!");
-      await loadDocuments();
-    } catch (err) {
-      console.error("Sync error:", err);
-      alert("Gmail sync failed: " + err.message);
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const handleFiles = useCallback(async (fileList) => {
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
-
-    const pending = files.map((f) => ({ filename: f.name, status: "uploading" }));
-    setDocs((prev) => [...pending, ...prev]);
-
-    try {
-      const data = await uploadFiles(files);
-      setDocs((prev) => {
-        const withoutPending = prev.filter(
-          (d) => !pending.some((p) => p.filename === d.filename && d.status === "uploading")
-        );
-        const resolved = data.results.map((r) => ({
-          filename: r.filename,
-          status: r.status,
-          message: r.message,
-          upload_date: new Date().toISOString(),
-        }));
-        return [...resolved, ...withoutPending];
-      });
-    } catch (err) {
-      setDocs((prev) => {
-        const withoutPending = prev.filter(
-          (d) => !pending.some((p) => p.filename === d.filename && d.status === "uploading")
-        );
-        const failed = files.map((f) => ({
-          filename: f.name,
-          status: "error",
-          message: err.message,
-          upload_date: new Date().toISOString(),
-        }));
-        return [...failed, ...withoutPending];
-      });
-    }
-  }, []);
-
-  const handleDelete = useCallback(async (filename) => {
-    const confirmed = window.confirm(`Delete "${filename}"? Ye knowledge graph se bhi remove ho jayega.`);
-    if (!confirmed) return;
-    setDeletingFile(filename);
-    try {
-      await deleteDocument(filename);
-      setDocs((prev) => prev.filter((d) => d.filename !== filename));
-    } catch (err) {
-      alert(`Delete failed: ${err.message}`);
-    } finally {
-      setDeletingFile(null);
-    }
-  }, []);
-
-  function handleDrop(e) {
-    e.preventDefault();
-    setDragOver(false);
-    handleFiles(e.dataTransfer.files);
+      const result = await reindexDocument(name);
+      setNotice([name + (result.status === "indexed" ? " · Index refreshed" : " · Searchable, graph incomplete")]);
+      await refresh();
+    } catch (err) { setNotice([err.message]); }
+    finally { setBusy(""); }
   }
-
-  return (
-    <div className="view documents-view">
-      <div className="view-header flex-between">
-        <div>
-          <h2>Documents</h2>
-          <p className="view-subtitle">Add manuals, procedures, or reports to the knowledge base.</p>
-        </div>
-        <button 
-          className="btn btn-secondary" 
-          onClick={handleGmailSync} 
-          disabled={syncing}
-        >
-          {syncing ? "🔄 Syncing..." : "📧 Sync Gmail"}
-        </button>
-      </div>
-
-      <div
-        className={`dropzone dropzone-lg ${dragOver ? "dragover" : ""}`}
-        onClick={() => fileInputRef.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
-      >
-        <div className="dropzone-text">
-          <strong>Click to upload</strong> or drag and drop
-        </div>
-        <div className="dropzone-hint">PDF, DOCX, or TXT</div>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept=".pdf,.docx,.txt"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            handleFiles(e.target.files);
-            e.target.value = "";
-          }}
-        />
-      </div>
-
-      {initialLoading ? (
-        <div className="loading-state">Loading documents...</div>
-      ) : (
-        docs.length > 0 && (
-          <div className="doc-list doc-list-lg">
-            {docs.map((d, i) => (
-              <div className="doc-item" key={`${d.filename}-${i}`} title={d.message || ""}>
-                <div className="doc-meta">
-                  <span className="doc-name">{d.filename}</span>
-                  {d.upload_date && (
-                    <span className="doc-date">{formatDate(d.upload_date)}</span>
-                  )}
-                </div>
-                <span className={`doc-status ${d.status}`}>
-                  {d.status === "uploading" ? "uploading…" : d.status}
-                </span>
-                {d.status !== "uploading" && (
-                  <button
-                    className="doc-delete-btn"
-                    onClick={() => handleDelete(d.filename)}
-                    disabled={deletingFile === d.filename}
-                    aria-label={`Delete ${d.filename}`}
-                    title="Delete document"
-                  >
-                    {deletingFile === d.filename ? "…" : "🗑"}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )
-      )}
+  async function remove(name) {
+    if (!window.confirm("Delete " + name + " and its index entries and graph links?")) return;
+    setBusy("Removing file…"); setNotice([]); setRetry([]);
+    try { await deleteDocument(name); await refresh(); }
+    catch (err) { setNotice([err.message]); }
+    finally { setBusy(""); }
+  }
+  return <>
+    <button className={"nx-drop" + (drag ? " drag" : "")} disabled={!!busy}
+      onDragOver={e => {e.preventDefault();setDrag(true);}} onDragLeave={() => setDrag(false)}
+      onDrop={e => {e.preventDefault();setDrag(false);upload(e.dataTransfer.files);}}
+      onClick={() => picker.current.click()}>
+      <UploadCloud size={26}/><strong>{busy || "Choose files or drop them here"}</strong>
+      <span>PDF, DOCX or TXT · 10 files · 25 MiB per batch</span>
+    </button>
+    <input hidden multiple ref={picker} type="file" accept=".pdf,.docx,.txt" onChange={e => {upload(e.target.files); e.target.value="";}}/>
+    {!!notice.length && <div className="nx-panel" role="status">
+      {notice.map((text,i) => <p key={i}>{text}</p>)}
+      {!!retry.length && <button className="nx-link" disabled={!!busy} onClick={() => upload(retry)}><RotateCw size={14}/>Retry incomplete files</button>}
+    </div>}
+    <div className="nx-tools">
+      <input type="search" placeholder="Search files, assets or procedures" aria-label="Search documents" value={query} onChange={e => setQuery(e.target.value)}/>
+      <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
+        <option value="">All categories</option>
+        {[...new Set(data.docs.map(d => d.category))].sort().map(c => <option key={c}>{c}</option>)}
+      </select>
+      <select aria-label="Index status" value={status} onChange={e => setStatus(e.target.value)}>
+        <option value="">All statuses</option><option value="indexed">Indexed</option>
+        <option value="partial">Partial</option><option value="unverified">Unverified</option>
+      </select>
+      <select aria-label="Sort documents" value={sort} onChange={e => setSort(e.target.value)}>
+        <option value="recent">Newest</option><option value="name">Name</option><option value="size">Largest</option>
+      </select>
     </div>
-  );
+    <section className="nx-panel">
+      <header><h3>Library</h3><small>{docs.length} of {data.docs.length} files</small></header>
+      {!docs.length && <p>{data.docs.length ? "No matching records. Adjust your filters." : "Upload a document to start your library."}</p>}
+      {docs.map(d => <article className="nx-file" key={d.filename}>
+        <FileText size={20}/><div>
+          <button className="nx-name" onClick={() => preview(d)}>{d.filename}</button>
+          <small>{d.category} · {Math.ceil(d.size / 1024)} KiB · {d.upload_date?.slice(0,10)}</small>
+          <div className="nx-tags">{d.assets.map(id => <button key={id} onClick={() => go("assets",id)}>{id}</button>)}</div>
+        </div>
+        <em className={d.status}>{d.status}</em>
+        <div className="nx-tools">
+          {data.nodes.has(d.filename) && <button aria-label={"Explore " + d.filename} onClick={() => go("graph",d.filename)}><Network size={16}/></button>}
+          <button aria-label={"Reindex " + d.filename} title="Reindex saved file" disabled={!!busy} onClick={() => reindex(d.filename)}><RotateCw size={16}/></button>
+          <button aria-label={"Download " + d.filename} onClick={() => downloadRecord(d.filename).catch(err => setNotice([err.message]))}><Download size={16}/></button>
+          <button aria-label={"Delete " + d.filename} disabled={!!busy} onClick={() => remove(d.filename)}><Trash2 size={16}/></button>
+        </div>
+      </article>)}
+    </section>
+  </>;
 }

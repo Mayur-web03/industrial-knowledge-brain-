@@ -4,7 +4,7 @@ import json
 import sys
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
-from vector_store.embedder import VectorStoreManager
+from vector_store.ranking import rerank
 
 
 def _normalize(s: str) -> str:
@@ -26,6 +26,7 @@ def _extract_similarity(r: dict) -> float:
 class HybridRetriever:
     def __init__(self, industry_code: str, graph_path=None):
         self.industry_code = industry_code
+        from vector_store.embedder import VectorStoreManager
         self.vs = VectorStoreManager(industry_code)
 
         if graph_path is None:
@@ -41,7 +42,7 @@ class HybridRetriever:
         self.nodes = {n["id"]: n for n in self.graph_data.get("nodes", [])}
         self.adjacency = {}
 
-        for edge in self.graph_data.get("edges", []):
+        for edge in self.graph_data.get("edges", self.graph_data.get("links", [])):
             src, tgt = edge["source"], edge["target"]
             self.adjacency.setdefault(src, []).append({"target": tgt, "relation": edge.get("relation", "related_to")})
             self.adjacency.setdefault(tgt, []).append({"target": src, "relation": edge.get("relation", "related_to")})
@@ -70,29 +71,25 @@ class HybridRetriever:
 
         return expanded
 
-    def _filter_relevant(self, vector_results: list) -> list:
+    def _filter_relevant(self, vector_results: list, query: str = "") -> list:
         SANITY_FLOOR = 0.15
 
         scored = [(r, _extract_similarity(r)) for r in vector_results]
         scored = [(r, sim) for r, sim in scored if sim >= SANITY_FLOOR]
 
-        best_per_source = {}
-        for r, sim in scored:
-            source = r.get("source")
-            if source not in best_per_source or sim > best_per_source[source][1]:
-                best_per_source[source] = (r, sim)
+        return rerank(query, scored)
 
-        deduped = sorted(best_per_source.values(), key=lambda x: x[1], reverse=True)
-        return [r for r, _ in deduped]
-
-    def retrieve(self, query: str, n_results: int = 3, graph_depth: int = 1):
+    def retrieve(self, query: str, n_results: int = 3, graph_depth: int = 1, sources=None):
         raw_fetch_count = max(n_results * 4, 10)
-        raw_vector_results = self.vs.search(query, n_results=raw_fetch_count)
+        options = {"sources": sources} if sources is not None else {}
+        raw_vector_results = self.vs.search(query, n_results=raw_fetch_count, **options)
+        if sources is not None:
+            raw_vector_results = [r for r in raw_vector_results if r["source"] in sources]
 
-        deduped = self._filter_relevant(raw_vector_results)
+        deduped = self._filter_relevant(raw_vector_results, query)
         vector_results = deduped[:n_results]
 
-        all_matched_nodes = set()
+        all_matched_nodes = set(self.find_matching_nodes(query))
         for r in vector_results:
             matched = self.find_matching_nodes(r["text"])
             all_matched_nodes.update(matched)

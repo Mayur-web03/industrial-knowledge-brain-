@@ -1,34 +1,28 @@
+from __future__ import annotations
 import io
 import json
 import os
 import sys
 import base64
 from datetime import datetime, timezone
-from typing import List
+from typing import List, Literal
 
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel, Field
+from auth.limits import limit
 
-from pypdf import PdfReader
-from docx import Document as DocxDocument
-
-# Google API Imports
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
 
 from database import Base, engine
+from operations import operations_router
+from catalog import describe, enrich, fingerprint
 from auth.auth_routes import router as auth_router
 from auth.auth_utils import get_current_user
 
 sys.path.append(os.path.dirname(__file__))
-from chatbot.rag_pipeline import RAGPipeline
-from vector_store.embedder import VectorStoreManager
 from knowledge_graph.graph_queries import get_flagged_equipment, get_cascading_risk
-from knowledge_graph.graph_builder import KnowledgeGraphBuilder
 from knowledge_graph.flag_cache import cached_flags
-from ingestion.entity_extractor import extract_entities
 
 Base.metadata.create_all(bind=engine)
 
@@ -62,12 +56,14 @@ _vector_store_cache: dict[str, VectorStoreManager] = {}
 
 
 def get_pipeline_for_industry(industry_code: str) -> RAGPipeline:
+    from chatbot.rag_pipeline import RAGPipeline
     if industry_code not in _pipeline_cache:
         _pipeline_cache[industry_code] = RAGPipeline(industry_code)
     return _pipeline_cache[industry_code]
 
 
 def get_vector_store_for_industry(industry_code: str) -> VectorStoreManager:
+    from vector_store.embedder import VectorStoreManager
     if industry_code not in _vector_store_cache:
         _vector_store_cache[industry_code] = VectorStoreManager(industry_code)
     return _vector_store_cache[industry_code]
@@ -90,9 +86,9 @@ def get_metadata_path(industry_code: str) -> str:
 
 
 class QueryRequest(BaseModel):
-    query: str
-    n_results: int = 5
-    graph_depth: int = 1
+    query: str = Field(min_length=1, max_length=4000)
+    n_results: int = Field(default=5, ge=1, le=10)
+    graph_depth: int = Field(default=1, ge=0, le=3)
 
 
 class QueryResponse(BaseModel):
@@ -114,7 +110,7 @@ def _bootstrap_metadata_from_raw_docs(industry_code: str, records: list[dict]) -
 
     changed = False
     for fname in sorted(os.listdir(raw_docs_dir)):
-        if fname.startswith("."):
+        if fname.startswith(".") or not fname.lower().endswith((".pdf", ".txt", ".docx")):
             continue
         if fname not in known_filenames:
             file_path = os.path.join(raw_docs_dir, fname)
@@ -122,7 +118,7 @@ def _bootstrap_metadata_from_raw_docs(industry_code: str, records: list[dict]) -
             records.append({
                 "filename": fname,
                 "upload_date": datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat(),
-                "status": "indexed",
+                "status": "unverified",
             })
             changed = True
 
@@ -144,18 +140,27 @@ def _load_metadata(industry_code: str) -> list[dict]:
         except (json.JSONDecodeError, FileNotFoundError):
             records = []
 
-    return _bootstrap_metadata_from_raw_docs(industry_code, records)
+    records = _bootstrap_metadata_from_raw_docs(industry_code, records)
+    missing = any(not r.get("digest") for r in records)
+    valid = enrich(records, get_raw_docs_dir(industry_code))
+    if missing or len(valid) != len(records):
+        _save_metadata(industry_code, valid)
+    return valid
 
 
 def _save_metadata(industry_code: str, records: list[dict]):
-    with open(get_metadata_path(industry_code), "w") as f:
+    from tempfile import NamedTemporaryFile
+    path = get_metadata_path(industry_code)
+    with NamedTemporaryFile("w", dir=os.path.dirname(path), delete=False) as f:
         json.dump(records, f, indent=2)
+    os.replace(f.name, path)
 
 
-def _register_document(industry_code: str, filename: str, status: str = "indexed"):
+def _register_document(industry_code: str, filename: str, status: str = "indexed", text: str = ""):
     records = _load_metadata(industry_code)
     records = [r for r in records if r["filename"] != filename]
     records.insert(0, {
+        **describe(os.path.join(get_raw_docs_dir(industry_code), filename), text),
         "filename": filename,
         "upload_date": datetime.now(timezone.utc).isoformat(),
         "status": status,
@@ -170,6 +175,8 @@ def _remove_document_metadata(industry_code: str, filename: str):
 
 
 def extract_text(filename: str, content: bytes) -> str:
+    from pypdf import PdfReader
+    from docx import Document as DocxDocument
     ext = filename.lower().rsplit(".", 1)[-1]
 
     if ext == "txt":
@@ -177,7 +184,7 @@ def extract_text(filename: str, content: bytes) -> str:
 
     if ext == "pdf":
         reader = PdfReader(io.BytesIO(content))
-        return "\n\n".join(page.extract_text() or "" for page in reader.pages)
+        return "\f".join((page.extract_text() or "").replace("\f", " ") for page in reader.pages)
 
     if ext == "docx":
         doc = DocxDocument(io.BytesIO(content))
@@ -189,6 +196,7 @@ def extract_text(filename: str, content: bytes) -> str:
 # ---------- Knowledge-graph build helper ----------
 
 def _extend_knowledge_graph(industry_code: str, documents: dict):
+    from knowledge_graph.graph_builder import KnowledgeGraphBuilder
     processed_dir = get_processed_dir(industry_code)
     graph_path = os.path.join(processed_dir, "knowledge_graph.json")
     entities_path = os.path.join(processed_dir, "all_entities.json")
@@ -198,7 +206,7 @@ def _extend_knowledge_graph(industry_code: str, documents: dict):
         try:
             kg.load_graph(graph_path)
         except Exception as e:
-            print(f"Could not load existing graph, starting fresh: {e}")
+            raise RuntimeError("Existing graph cannot be loaded") from e
 
     all_entities = {}
     if os.path.exists(entities_path):
@@ -210,8 +218,11 @@ def _extend_knowledge_graph(industry_code: str, documents: dict):
 
     for doc_name, text in documents.items():
         try:
+            from ingestion.entity_extractor import extract_entities
             entities = extract_entities(text)
         except Exception as e:
+            kg.remove_document(doc_name)
+            all_entities.pop(doc_name, None)
             print(f"Entity extraction failed for {doc_name}: {e}")
             continue
         all_entities[doc_name] = entities
@@ -220,9 +231,12 @@ def _extend_knowledge_graph(industry_code: str, documents: dict):
     kg.save_graph(graph_path)
     with open(entities_path, "w") as f:
         json.dump(all_entities, f, indent=2)
+    _pipeline_cache.pop(industry_code, None)
+    return set(documents) - set(all_entities)
 
 
 def _remove_document_from_knowledge_graph(industry_code: str, filename: str):
+    from knowledge_graph.graph_builder import KnowledgeGraphBuilder
     processed_dir = get_processed_dir(industry_code)
     graph_path = os.path.join(processed_dir, "knowledge_graph.json")
     entities_path = os.path.join(processed_dir, "all_entities.json")
@@ -245,12 +259,14 @@ def _remove_document_from_knowledge_graph(industry_code: str, filename: str):
                 kg.remove_document(filename)
                 kg.save_graph(graph_path)
         except Exception as e:
-            print(f"Could not update graph after deleting {filename}: {e}")
+            raise RuntimeError("Graph cleanup failed") from e
 
 
 # ---------- Helper: Gmail Service Connection ----------
 
 def get_gmail_service():
+    from googleapiclient.discovery import build
+    from google.oauth2.credentials import Credentials
     token_path = os.path.join(BASE_DIR, "token.json")
     if not os.path.exists(token_path):
         raise HTTPException(
@@ -273,17 +289,39 @@ def health_check():
 
 # ---------- Document Upload Endpoint ----------
 
+def validate_filename(name):
+    if (not name or name.startswith(".") or any(c in name for c in "/\\:\x00")
+            or not name.lower().endswith((".pdf", ".txt", ".docx"))):
+        raise HTTPException(400, "Use a plain PDF, TXT or DOCX filename")
+
+
 @app.post("/upload")
-async def upload_documents(files: List[UploadFile] = File(...)):
-    industry_code = DEFAULT_INDUSTRY_CODE
+def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
+    limit("upload_documents", user["user_id"], 6)
+    industry_code = user["industry_code"]
+    if len(files) > 10 or sum(f.size or 0 for f in files) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Upload at most 10 files and 25 MiB per request")
+    for item in files:
+        validate_filename(item.filename)
     raw_docs_dir = get_raw_docs_dir(industry_code)
-    vector_store = get_vector_store_for_industry(industry_code)
 
     results = []
+    records = _load_metadata(industry_code)
+    known = {r["digest"]: r["filename"] for r in records if r["status"] == "indexed"}
     documents = {}
+    pending = {}
 
     for file in files:
-        content = await file.read()
+        content = file.file.read()
+        digest = fingerprint(content)
+        if digest in known:
+            results.append({"filename": file.filename, "status": "duplicate",
+                            "message": f"Same content as {known[digest]}"})
+            continue
+        if file.filename in pending:
+            results.append({"filename": file.filename, "status": "error",
+                            "message": "Repeated filename in this batch"})
+            continue
         try:
             text = extract_text(file.filename, content)
             if not text.strip():
@@ -294,34 +332,61 @@ async def upload_documents(files: List[UploadFile] = File(...)):
                 })
                 continue
 
-            safe_filename = os.path.basename(file.filename)
-            dest_path = os.path.join(raw_docs_dir, safe_filename)
-            with open(dest_path, "wb") as f:
-                f.write(content)
-
+            pending[file.filename] = content
+            known[digest] = file.filename
             documents[file.filename] = text
-            results.append({"filename": file.filename, "status": "indexed"})
-        except Exception as e:
-            results.append({
-                "filename": file.filename,
-                "status": "error",
-                "message": str(e),
-            })
+        except Exception:
+            results.append({"filename": file.filename, "status": "error",
+                            "message": "Unable to read this file"})
 
     if documents:
-        vector_store.add_documents(documents)
-        for filename in documents:
-            _register_document(industry_code, filename, status="indexed")
-
-        _extend_knowledge_graph(industry_code, documents)
+        get_vector_store_for_industry(industry_code).add_documents(documents)
+        for name, content in pending.items():
+            with open(os.path.join(raw_docs_dir, name), "wb") as f:
+                f.write(content)
+        failed = _extend_knowledge_graph(industry_code, documents)
+        for name, text in documents.items():
+            status = "partial" if name in failed else "indexed"
+            _register_document(industry_code, name, status=status, text=text)
+            results.append({"filename": name, "status": status})
 
     return {"results": results}
 
 
+app.include_router(operations_router(get_pipeline_for_industry, _load_metadata))
+
+
 # ---------- Protected Endpoints ----------
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class StreamRequest(QueryRequest):
+    history: list[ChatTurn] = Field(default_factory=list, max_length=8)
+
+
+@app.post("/ask/stream")
+def stream_question(request: StreamRequest, user: dict = Depends(get_current_user)):
+    limit("ask_question", user["user_id"], 20)
+
+    def events():
+        try:
+            pipeline = get_pipeline_for_industry(user["industry_code"])
+            history = [turn.model_dump() for turn in request.history]
+            for event in pipeline.stream(request.query, history, request.n_results, request.graph_depth):
+                yield json.dumps(event) + "\n"
+        except Exception:
+            yield '{"type":"error","message":"Answer interrupted. Please retry."}\n'
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
 
 @app.post("/ask", response_model=QueryResponse)
 def ask_question(request: QueryRequest, user: dict = Depends(get_current_user)):
+    limit("ask_question", user["user_id"], 20)
     pipeline = get_pipeline_for_industry(user["industry_code"])
     result = pipeline.ask(
         query=request.query,
@@ -365,21 +430,53 @@ def cascade_risk(node_id: str, depth: int = 2, user: dict = Depends(get_current_
 @app.get("/documents")
 def list_documents(user: dict = Depends(get_current_user)):
     return {
-        "documents": _load_metadata(user["industry_code"])
+        "documents": [{k: v for k, v in row.items() if k != "digest"}
+                      for row in _load_metadata(user["industry_code"])]
     }
 
 
 @app.get("/files/{filename}")
 def get_file(filename: str, user: dict = Depends(get_current_user)):
+    validate_filename(filename)
     raw_docs_dir = get_raw_docs_dir(user["industry_code"])
     file_path = os.path.join(raw_docs_dir, filename)
     if not os.path.exists(file_path):
         raise HTTPException(404, "File not found")
-    return FileResponse(file_path)
+    return FileResponse(file_path, filename=filename, headers={"X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/documents/{filename}/reindex")
+def reindex_document(filename: str, user: dict = Depends(get_current_user)):
+    limit("upload_documents", user["user_id"], 6)
+    validate_filename(filename)
+    code = user["industry_code"]
+    path = os.path.join(get_raw_docs_dir(code), filename)
+    if not os.path.isfile(path) or os.path.islink(path):
+        raise HTTPException(404, "File not found")
+    if os.path.getsize(path) > 25 * 1024 * 1024:
+        raise HTTPException(413, "File is larger than 25 MiB")
+    with open(path, "rb") as source:
+        try:
+            text = extract_text(filename, source.read())
+        except Exception as exc:
+            raise HTTPException(422, "Unable to read this file") from exc
+    if not text.strip():
+        raise HTTPException(422, "No extractable text")
+    docs = {filename: text}
+    get_vector_store_for_industry(code).add_documents(docs)
+    failed = _extend_knowledge_graph(code, docs)
+    records = _load_metadata(code)
+    status = "partial" if filename in failed else "indexed"
+    for record in records:
+        if record["filename"] == filename:
+            record.update(describe(path, text), status=status)
+    _save_metadata(code, records)
+    return {"filename": filename, "status": status}
 
 
 @app.delete("/documents/{filename}")
 def delete_document(filename: str, user: dict = Depends(get_current_user)):
+    validate_filename(filename)
     industry_code = user["industry_code"]
     safe_filename = os.path.basename(filename)
 
@@ -390,31 +487,26 @@ def delete_document(filename: str, user: dict = Depends(get_current_user)):
         raise HTTPException(404, "File not found")
 
     try:
+        get_vector_store_for_industry(industry_code).delete_document(safe_filename)
+        _remove_document_from_knowledge_graph(industry_code, safe_filename)
         os.remove(file_path)
-    except OSError as e:
-        raise HTTPException(500, f"Could not delete file: {e}")
-
-    vector_store = get_vector_store_for_industry(industry_code)
-    if hasattr(vector_store, "delete_document"):
-        try:
-            vector_store.delete_document(safe_filename)
-        except Exception as e:
-            print(f"Vector store cleanup failed: {e}")
-
-    _remove_document_from_knowledge_graph(industry_code, safe_filename)
+    except Exception as exc:
+        raise HTTPException(500, "Could not finish removal. Retry or reindex this file.") from exc
     _remove_document_metadata(industry_code, safe_filename)
+    _pipeline_cache.pop(industry_code, None)
 
     return {"status": "deleted", "filename": safe_filename}
 
 
 @app.post("/graph/rebuild")
 def rebuild_graph(user: dict = Depends(get_current_user)):
+    limit("rebuild_graph", user["user_id"], 2)
     industry_code = user["industry_code"]
     raw_docs_dir = get_raw_docs_dir(industry_code)
 
     documents = {}
     for fname in sorted(os.listdir(raw_docs_dir)):
-        if fname.startswith("."):
+        if fname.startswith(".") or not fname.lower().endswith((".pdf", ".txt", ".docx")):
             continue
         file_path = os.path.join(raw_docs_dir, fname)
         with open(file_path, "rb") as f:
@@ -435,13 +527,18 @@ def rebuild_graph(user: dict = Depends(get_current_user)):
     if os.path.exists(entities_path):
         os.remove(entities_path)
 
-    _extend_knowledge_graph(industry_code, documents)
+    failed = _extend_knowledge_graph(industry_code, documents)
+    records = _load_metadata(industry_code)
+    for record in records:
+        if record["status"] == "partial" and record["filename"] in documents and record["filename"] not in failed:
+            record["status"] = "indexed"
+    _save_metadata(industry_code, records)
     return {"status": "rebuilt", "count": len(documents)}
 
 
 # ---------- GMAIL SYNC ENDPOINT ----------
 
-@app.post("/gmail/sync")
+# Keep mailbox ingestion unregistered pending per-workspace OAuth.
 async def gmail_sync(user: dict = Depends(get_current_user)):
     industry_code = user["industry_code"]
     raw_docs_dir = get_raw_docs_dir(industry_code)

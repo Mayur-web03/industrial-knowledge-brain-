@@ -24,7 +24,7 @@ def tokens(text):
     return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def baseline(cases):
+def baseline(cases, ranked_mode=False):
     from pypdf import PdfReader
 
     docs = {p.name: " ".join(" ".join(page.extract_text() for page in PdfReader(p).pages).split())
@@ -36,7 +36,15 @@ def baseline(cases):
                 raise ValueError(f"Missing reference evidence for {case['id']}: {fact}")
     index = {name: tokens(text) for name, text in docs.items()}
 
+    if ranked_mode:
+        import sys
+        sys.path.insert(0, str(HERE.parent / "backend"))
+        from vector_store.ranking import rerank
+
     def retrieve(query):
+        if ranked_mode:
+            rows = [({"source": name, "text": text}, 0.5) for name, text in docs.items()]
+            return {"sources": [row["source"] for row in rerank(query, rows)[:3]]}
         words = tokens(query)
         ranked = sorted(index, key=lambda name: len(words & index[name]), reverse=True)
         return {"sources": ranked[:3]}
@@ -73,15 +81,20 @@ def score(case, result):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--live", action="store_true", help="Call the local API and configured LLM")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--rerank", action="store_true", help="Rank all PDFs with equal vector scores")
+    modes.add_argument("--live", action="store_true", help="Call the local API and configured LLM")
     args = parser.parse_args()
     cases = json.loads((HERE / "cases.json").read_text())
-    retrieve = ask if args.live else baseline(cases)
+    retrieve = ask if args.live else baseline(cases, args.rerank)
     rows = {case["id"]: score(case, retrieve(case["query"])) for case in cases
             if args.live or case["sources"]}
     keys = sorted(set().union(*rows.values()))
     summary = {key: mean(row[key] for row in rows.values() if key in row) for key in keys}
-    print(json.dumps({"mode": "live" if args.live else "lexical baseline",
+    ranked = [row for row in rows.values() if "mrr@3" in row]
+    summary["hit@1"] = mean(int(row["mrr@3"] == 1) for row in ranked)
+    summary["complete_evidence@3"] = mean(int(row["recall@3"] == 1) for row in ranked)
+    print(json.dumps({"mode": "live" if args.live else ("offline reranking" if args.rerank else "lexical baseline"),
                       "summary": summary, "cases": rows}, indent=2))
 
 

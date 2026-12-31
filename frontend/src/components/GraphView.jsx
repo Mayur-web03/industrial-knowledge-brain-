@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Minus, Plus, Maximize, Boxes, FileText } from "lucide-react";
+import { Evidence } from "./Evidence";
+import { pathBetween, workspace } from "../workspace";
 import * as d3 from "d3";
 import { fetchGraph, fetchFlags, fetchCascade } from "../api";
 
@@ -31,13 +34,19 @@ function estimateLabelHalfWidth(id) {
   return (shown.length * 5.6) / 2;
 }
 
-export default function GraphView() {
+export default function GraphView({ focus, go }) {
+  const [filter,setFilter] = useState("");
+  const [type,setType] = useState("");
+  const [target,setTarget] = useState("");
+  const [pdf,setPdf] = useState(null);
+  const zoomRef = useRef(null);
+  const request = useRef(0);
   const [graph, setGraph] = useState(null);
   const [flaggedIds, setFlaggedIds] = useState(new Set());
   const [error, setError] = useState(null);
   const [layout, setLayout] = useState(null);
   const [hoveredNode, setHoveredNode] = useState(null);
-  const [selectedNode, setSelectedNode] = useState(null);
+  const [selectedNode, setSelectedNode] = useState(focus || null);
   const svgRef = useRef(null);
   const zoomGroupRef = useRef(null);
 
@@ -72,11 +81,12 @@ export default function GraphView() {
     if (!graph) return;
 
     const nodes = (graph.nodes || []).map((n) => ({ ...n }));
-    const rawEdges = graph.links || graph.edges || [];
+    const { edges: rawEdges, neighbors } = workspace(graph, [], []);
     const links = rawEdges.map((e) => ({
       source: e.source,
       target: e.target,
-      relation: e.relation || e.type,
+      relation: e.relation || e.type || "related",
+      evidence: e.source_doc,
     }));
 
     const simWidth = 1200;
@@ -92,7 +102,13 @@ export default function GraphView() {
 
     for (let i = 0; i < 400; i++) simulation.tick();
 
-    const pad = 40;
+    // Orient the longer axis horizontally to use the available landscape canvas.
+    const xs = d3.extent(nodes, n => n.x);
+    const ys = d3.extent(nodes, n => n.y);
+    if (ys[1] - ys[0] > xs[1] - xs[0]) {
+      for (const n of nodes) [n.x,n.y] = [n.y,n.x];
+    }
+    const pad = 36;
     const NODE_MAX_RADIUS = 22;
     const LABEL_Y_OFFSET = 28;
     const LABEL_HEIGHT = 14;
@@ -116,6 +132,7 @@ export default function GraphView() {
 
     setLayout({
       nodes,
+      neighbors,
       links,
       viewBox: `${minX} ${minY} ${maxX - minX} ${maxY - minY}`,
     });
@@ -124,7 +141,14 @@ export default function GraphView() {
   useEffect(() => {
     if (!layout || !svgRef.current || !zoomGroupRef.current) return;
 
-    const svg = d3.select(svgRef.current);
+    const element = svgRef.current;
+    const svg = d3.select(element);
+    const sizing = new ResizeObserver(() => {
+      const box = element.viewBox.baseVal;
+      const scale = Math.min(element.clientWidth / box.width, element.clientHeight / box.height);
+      element.style.setProperty("--node-label", Math.min(21,Math.max(9,12 / scale)) + "px");
+    });
+    sizing.observe(element);
     const group = d3.select(zoomGroupRef.current);
 
     const zoom = d3.zoom()
@@ -133,9 +157,10 @@ export default function GraphView() {
         group.attr("transform", event.transform);
       });
 
+    zoomRef.current = zoom;
     svg.call(zoom);
 
-    return () => svg.on(".zoom", null);
+    return () => { sizing.disconnect(); svg.on(".zoom", null); };
   }, [layout]);
 
   // Clean up any pending reveal timers on unmount
@@ -155,8 +180,11 @@ export default function GraphView() {
     setRevealedDepth(0);
     setCascadeLoading(true);
 
+    setTarget("");
+    const run = ++request.current;
     fetchCascade(nodeId, 2)
       .then((data) => {
+        if (request.current !== run) return;
         setCascadeLoading(false);
         if (!data.found || data.levels.length === 0) {
           setCascadeData(data);
@@ -173,12 +201,15 @@ export default function GraphView() {
         });
       })
       .catch((e) => {
+        if (request.current !== run) return;
         setCascadeLoading(false);
         setCascadeError(e.message);
       });
   }
 
   function clearCascade() {
+    request.current++;
+    setCascadeLoading(false);
     clearCascadeTimers();
     setCascadeData(null);
     setCascadeError(null);
@@ -186,6 +217,7 @@ export default function GraphView() {
   }
 
   function handleSelectNode(id) {
+    setTarget("");
     if (selectedNode === id) {
       setSelectedNode(null);
       clearCascade();
@@ -213,7 +245,23 @@ export default function GraphView() {
     );
   }
 
-  const { nodes, links, viewBox } = layout;
+  const { nodes, links, viewBox, neighbors } = layout;
+  if (!nodes.length) return <div className="nx-page">
+    <h1>Knowledge graph</h1><p>No relationships yet. Add a source file to extract equipment and procedures.</p>
+    <button className="nx-action" onClick={() => go("documents")}>Open documents</button>
+  </div>;
+  const matches = nodes.filter(n => (!type || resolveType(n) === type) &&
+    n.id.toLowerCase().includes(filter.trim().toLowerCase()));
+  const matched = new Set(matches.map(n => n.id));
+  const path = pathBetween(neighbors, selectedNode, target);
+  const inPath = new Set(path);
+  const pathIndex = new Map(path.map((id,i) => [id,i]));
+  const pathEdge = (s,t) => Math.abs(pathIndex.get(s) - pathIndex.get(t)) === 1;
+  const zoomBy = factor => {
+    const svg = d3.select(svgRef.current);
+    if (factor) svg.call(zoomRef.current.scaleBy, factor);
+    else svg.call(zoomRef.current.transform, d3.zoomIdentity);
+  };
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
   const connectedToSelected = new Set();
@@ -251,10 +299,25 @@ export default function GraphView() {
       <div className="view-header">
         <h2>Knowledge Graph</h2>
         <p className="view-subtitle">
-          {nodes.length} nodes · {links.length} connections — click a node, then run the cascade simulator
+          {nodes.length} nodes · {links.length} links · Paths show record associations, not confirmed physical dependencies.
         </p>
       </div>
 
+      {pdf && <Evidence item={pdf} close={() => setPdf(null)}/>}
+      <div className="nx-tools nx-graph-tools">
+        <input type="search" aria-label="Search nodes" placeholder="Search nodes…" value={filter}
+          onChange={e => setFilter(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && matches.length) handleSelectNode(matches[0].id); }}/>
+        <select value={type} aria-label="Node type" onChange={e => setType(e.target.value)}>
+          <option value="">All types</option>{Object.keys(TYPE_COLORS).map(t => <option key={t}>{t}</option>)}
+        </select>
+        <select aria-label="Select node" value={matched.has(selectedNode) ? selectedNode : ""} onChange={e => handleSelectNode(e.target.value)}>
+          <option value="">{matches.length} matches</option>{matches.map(n => <option key={n.id}>{n.id}</option>)}
+        </select>
+        <button aria-label="Zoom in" onClick={() => zoomBy(1.35)}><Plus size={16}/></button>
+        <button aria-label="Zoom out" onClick={() => zoomBy(0.75)}><Minus size={16}/></button>
+        <button aria-label="Fit graph" onClick={() => zoomBy(0)}><Maximize size={16}/></button>
+      </div>
       <div className="graph-legend">
         {Object.entries(TYPE_COLORS).map(([type, color]) => (
           <span className="legend-item" key={type}>
@@ -264,7 +327,7 @@ export default function GraphView() {
         ))}
         <span className="legend-item">
           <span className="legend-dot legend-dot-flag" />
-          FLAGGED RISK
+          REVIEW FLAG
         </span>
         <span className="legend-item">
           <span className="legend-dot legend-dot-cascade" />
@@ -286,13 +349,14 @@ export default function GraphView() {
                   if (!s || !t) return null;
 
                   const inCascade = cascadeActive && cascadeNodeIds.has(s.id) && cascadeNodeIds.has(t.id);
-                  const dimmed = selectedNode && !cascadeActive &&
-                    !(connectedToSelected.has(s.id) && connectedToSelected.has(t.id));
+                  const dimmed = path.length ? !pathEdge(s.id,t.id) : selectedNode && !cascadeActive &&
+                    s.id !== selectedNode && t.id !== selectedNode;
                   const cascadeDimmed = cascadeActive && !inCascade;
 
                   return (
                     <line
                       key={i}
+                      style={pathEdge(s.id,t.id) ? {stroke:"var(--accent)",strokeWidth:3} : undefined}
                       x1={s.x} y1={s.y} x2={t.x} y2={t.y}
                       className={`graph-edge ${dimmed ? "dimmed" : ""} ${cascadeDimmed ? "dimmed" : ""} ${inCascade ? "cascade-edge" : ""}`}
                     />
@@ -306,12 +370,15 @@ export default function GraphView() {
                   const isHovered = hoveredNode === n.id;
                   const inCascade = cascadeActive && cascadeNodeIds.has(n.id);
                   const isCascadeRoot = cascadeActive && cascadeData.root === n.id;
-                  const dimmed = selectedNode && !cascadeActive && !connectedToSelected.has(n.id);
+                  const dimmed = path.length ? !inPath.has(n.id) : !cascadeActive &&
+                    ((filter || type) ? !matched.has(n.id) : selectedNode && !connectedToSelected.has(n.id));
                   const cascadeDimmed = cascadeActive && !inCascade;
 
                   return (
                     <g
                       key={n.id}
+                      role="button" tabIndex={0} aria-label={n.id}
+                      onKeyDown={e => { if (e.key === "Enter") handleSelectNode(n.id); }}
                       transform={`translate(${n.x},${n.y})`}
                       onMouseEnter={() => setHoveredNode(n.id)}
                       onMouseLeave={() => setHoveredNode(null)}
@@ -320,6 +387,7 @@ export default function GraphView() {
                     >
                       <title>{n.id}</title>
 
+                      {(inPath.has(n.id) || n.id === selectedNode) && <circle r={23} fill="none" stroke="var(--accent)" strokeWidth={2}/>}
                       {isFlagged && <circle r={20} className="node-flag-ring" />}
                       {inCascade && !isCascadeRoot && <circle r={19} className="node-cascade-ring" />}
                       {isCascadeRoot && <circle r={22} className="node-cascade-root-ring" />}
@@ -347,20 +415,37 @@ export default function GraphView() {
               {resolveType(selected)}
             </div>
             {flaggedIds.has(selected.id) && (
-              <div className="graph-detail-flag">⚠ Part of an active risk flag</div>
+              <div className="graph-detail-flag">Linked to an incident for review</div>
             )}
 
+            <div className="nx-stack">
+              {resolveType(selected) === "EQUIPMENT" && <button className="nx-link" onClick={() => go("assets",selected.id)}><Boxes size={16}/>Asset profile</button>}
+              {selected.id.toLowerCase().endsWith(".pdf") && <button className="nx-link" onClick={() => setPdf({source:selected.id})}><FileText size={16}/>Open PDF</button>}
+              <select aria-label="Trace shortest path to" value={target} onChange={e => {clearCascade();setTarget(e.target.value);}}>
+                <option value="">Trace shortest path to…</option>
+                {nodes.filter(n => n !== selected).map(n => <option key={n.id}>{n.id}</option>)}
+              </select>
+              {target && <p className="nx-path">{path.length ? path.join(" → ") : "No connecting path"}</p>}
+              <details open><summary>Relationships · {neighbors.get(selected.id).size} neighbors</summary>
+              {links.filter(l => l.source === selected || l.target === selected).map((l,i) => {
+                const other = l.source === selected ? l.target.id : l.source.id;
+                return <div className="nx-relation" key={i}>
+                  <button className="nx-link" onClick={() => handleSelectNode(other)}>{other}</button>
+                  <small>{l.relation.replaceAll("_"," ")}{l.evidence ? " · " + l.evidence : ""}</small>
+                </div>;
+              })}</details>
+            </div>
             {!cascadeActive && !cascadeLoading && (
               <button
                 className="cascade-run-btn"
                 onClick={() => runCascadeSimulation(selected.id)}
               >
-                ▶ Run Cascade Risk Simulation
+                Trace two-hop connections
               </button>
             )}
 
             {cascadeLoading && (
-              <div className="cascade-loading">Tracing dependency graph…</div>
+              <div className="cascade-loading">Tracing records…</div>
             )}
 
             {cascadeError && (
@@ -370,14 +455,13 @@ export default function GraphView() {
             {cascadeActive && (
               <div className="cascade-panel">
                 <div className="cascade-panel-title">
-                  Cascading Risk Analysis
+                  Connected records
                   {cascadeData.total_affected > 0 && (
-                    <span className="cascade-count">{cascadeData.total_affected} affected</span>
+                    <span className="cascade-count">{cascadeData.total_affected} linked</span>
                   )}
                 </div>
                 <p className="cascade-summary">
-                  If <strong>{cascadeData.root}</strong> fails, based on shared maintenance
-                  history, incidents, and procedure references, the following are affected:
+                  Connections to <strong>{cascadeData.root}</strong> through shared records and references.
                 </p>
 
                 {cascadeData.levels.length === 0 && (
@@ -408,7 +492,7 @@ export default function GraphView() {
                 })}
 
                 <button className="cascade-run-btn cascade-reset-btn" onClick={clearCascade}>
-                  Reset simulation
+                  Clear trace
                 </button>
               </div>
             )}
