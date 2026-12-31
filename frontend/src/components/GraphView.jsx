@@ -102,7 +102,13 @@ export default function GraphView({ focus, go }) {
 
     for (let i = 0; i < 400; i++) simulation.tick();
 
-    const pad = 40;
+    // Orient the longer axis horizontally to use the available landscape canvas.
+    const xs = d3.extent(nodes, n => n.x);
+    const ys = d3.extent(nodes, n => n.y);
+    if (ys[1] - ys[0] > xs[1] - xs[0]) {
+      for (const n of nodes) [n.x,n.y] = [n.y,n.x];
+    }
+    const pad = 36;
     const NODE_MAX_RADIUS = 22;
     const LABEL_Y_OFFSET = 28;
     const LABEL_HEIGHT = 14;
@@ -135,7 +141,14 @@ export default function GraphView({ focus, go }) {
   useEffect(() => {
     if (!layout || !svgRef.current || !zoomGroupRef.current) return;
 
-    const svg = d3.select(svgRef.current);
+    const element = svgRef.current;
+    const svg = d3.select(element);
+    const sizing = new ResizeObserver(() => {
+      const box = element.viewBox.baseVal;
+      const scale = Math.min(element.clientWidth / box.width, element.clientHeight / box.height);
+      element.style.setProperty("--node-label", Math.min(21,Math.max(9,12 / scale)) + "px");
+    });
+    sizing.observe(element);
     const group = d3.select(zoomGroupRef.current);
 
     const zoom = d3.zoom()
@@ -147,7 +160,7 @@ export default function GraphView({ focus, go }) {
     zoomRef.current = zoom;
     svg.call(zoom);
 
-    return () => svg.on(".zoom", null);
+    return () => { sizing.disconnect(); svg.on(".zoom", null); };
   }, [layout]);
 
   // Clean up any pending reveal timers on unmount
@@ -242,7 +255,8 @@ export default function GraphView({ focus, go }) {
   const matched = new Set(matches.map(n => n.id));
   const path = pathBetween(neighbors, selectedNode, target);
   const inPath = new Set(path);
-  const pathEdge = (s,t) => inPath.has(s) && inPath.has(t) && Math.abs(path.indexOf(s)-path.indexOf(t)) === 1;
+  const pathIndex = new Map(path.map((id,i) => [id,i]));
+  const pathEdge = (s,t) => Math.abs(pathIndex.get(s) - pathIndex.get(t)) === 1;
   const zoomBy = factor => {
     const svg = d3.select(svgRef.current);
     if (factor) svg.call(zoomRef.current.scaleBy, factor);
@@ -426,12 +440,12 @@ export default function GraphView({ focus, go }) {
                 className="cascade-run-btn"
                 onClick={() => runCascadeSimulation(selected.id)}
               >
-                ▶ Run Cascade Risk Simulation
+                Trace two-hop connections
               </button>
             )}
 
             {cascadeLoading && (
-              <div className="cascade-loading">Tracing dependency graph…</div>
+              <div className="cascade-loading">Tracing records…</div>
             )}
 
             {cascadeError && (
@@ -441,14 +455,13 @@ export default function GraphView({ focus, go }) {
             {cascadeActive && (
               <div className="cascade-panel">
                 <div className="cascade-panel-title">
-                  Cascading Risk Analysis
+                  Connected records
                   {cascadeData.total_affected > 0 && (
-                    <span className="cascade-count">{cascadeData.total_affected} affected</span>
+                    <span className="cascade-count">{cascadeData.total_affected} linked</span>
                   )}
                 </div>
                 <p className="cascade-summary">
-                  If <strong>{cascadeData.root}</strong> fails, based on shared maintenance
-                  history, incidents, and procedure references, the following are affected:
+                  Connections to <strong>{cascadeData.root}</strong> through shared records and references.
                 </p>
 
                 {cascadeData.levels.length === 0 && (
@@ -479,7 +492,7 @@ export default function GraphView({ focus, go }) {
                 })}
 
                 <button className="cascade-run-btn cascade-reset-btn" onClick={clearCascade}>
-                  Reset simulation
+                  Clear trace
                 </button>
               </div>
             )}
