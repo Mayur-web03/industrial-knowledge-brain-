@@ -68,7 +68,7 @@ export default function Workspace({ view, focus, go, updateFlags, industryName }
         <button className="nx-link" aria-label="Refresh data" onClick={refresh} disabled={loading || busy}><RefreshCw size={15}/>{loading ? "Loading…" : "Refresh"}</button>
       </header>
       {error && <p role="alert">{error}</p>}
-      {data && (operations && !data.assets.length && view !== "lessons" ?
+      {data && (operations && !data.assets.length && view !== "lessons" && !(view === "compliance" && entries.some(r => r.kind === "review")) ?
         <section className="nx-panel ops-empty">
           <h3>No linked equipment yet</h3>
           <p>Upload a report that names equipment or reindex an existing document to build the asset register.</p>
