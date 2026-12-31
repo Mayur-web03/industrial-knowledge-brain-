@@ -104,8 +104,6 @@ class RAGPipeline:
 
 
 if __name__ == "__main__":
-    import re
-import sys
     industry_code = sys.argv[1] if len(sys.argv) > 1 else "IND001"
     pipeline = RAGPipeline(industry_code)
 
