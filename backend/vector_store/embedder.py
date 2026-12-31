@@ -38,6 +38,7 @@ class VectorStoreManager:
         texts = []
         metadatas = []
 
+        counts = {}
         for doc_name, text in documents.items():
             index = 0
             for page, body in enumerate(text.split("\f"), 1):
@@ -51,15 +52,18 @@ class VectorStoreManager:
                         meta["page"] = page
                     metadatas.append(meta)
                     index += 1
+            counts[doc_name] = index
 
         if texts:
-            for name in documents:
-                self.delete_document(name)
             self.collection.upsert(
                 ids=ids,
                 documents=texts,
                 metadatas=metadatas
             )
+            for name, count in counts.items():
+                self.collection.delete(where={"$and": [
+                    {"source_document": name}, {"chunk_index": {"$gte": count}}
+                ]})
             print(f"[{self.industry_code}] Added {len(texts)} chunks from {len(documents)} documents to vector store.")
 
     def delete_document(self, name):
