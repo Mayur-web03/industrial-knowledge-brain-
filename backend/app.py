@@ -13,9 +13,6 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 
-# Google API Imports
-from googleapiclient.discovery import build
-
 from database import Base, engine
 from auth.auth_routes import router as auth_router
 from auth.auth_utils import get_current_user
@@ -252,6 +249,7 @@ def _remove_document_from_knowledge_graph(industry_code: str, filename: str):
 # ---------- Helper: Gmail Service Connection ----------
 
 def get_gmail_service():
+    from googleapiclient.discovery import build
     from google.oauth2.credentials import Credentials
     token_path = os.path.join(BASE_DIR, "token.json")
     if not os.path.exists(token_path):
