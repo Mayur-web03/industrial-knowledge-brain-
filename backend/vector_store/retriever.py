@@ -79,9 +79,12 @@ class HybridRetriever:
 
         return rerank(query, scored)
 
-    def retrieve(self, query: str, n_results: int = 3, graph_depth: int = 1):
+    def retrieve(self, query: str, n_results: int = 3, graph_depth: int = 1, sources=None):
         raw_fetch_count = max(n_results * 4, 10)
-        raw_vector_results = self.vs.search(query, n_results=raw_fetch_count)
+        options = {"sources": sources} if sources is not None else {}
+        raw_vector_results = self.vs.search(query, n_results=raw_fetch_count, **options)
+        if sources is not None:
+            raw_vector_results = [r for r in raw_vector_results if r["source"] in sources]
 
         deduped = self._filter_relevant(raw_vector_results, query)
         vector_results = deduped[:n_results]
