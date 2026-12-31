@@ -15,6 +15,7 @@ from auth.limits import limit
 
 
 from database import Base, engine
+from operations import operations_router
 from catalog import describe, enrich, fingerprint
 from auth.auth_routes import router as auth_router
 from auth.auth_utils import get_current_user
@@ -350,6 +351,9 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
             results.append({"filename": name, "status": status})
 
     return {"results": results}
+
+
+app.include_router(operations_router(get_pipeline_for_industry, _load_metadata))
 
 
 # ---------- Protected Endpoints ----------
