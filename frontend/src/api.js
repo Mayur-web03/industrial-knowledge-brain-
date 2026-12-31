@@ -17,7 +17,7 @@ function handleAuthFailure(res) {
     localStorage.removeItem("ikb-industry-code");
     localStorage.removeItem("ikb-industry-name");
     localStorage.removeItem("ikb-user-email");
-    window.location.href = "/login.html";
+    window.location.href = "/auth";
   }
 }
 
@@ -64,11 +64,14 @@ export async function signupUser(email, password, industry_name, industry_code) 
 }
 
 export function logoutUser() {
+  const pending = fetch(`${API_BASE_URL}/auth/logout`, {
+    method: "POST", headers: authHeaders(), keepalive: true,
+  }).then((res) => res.ok || res.status === 401).catch(() => false);
   localStorage.removeItem("ikb-token");
   localStorage.removeItem("ikb-industry-code");
   localStorage.removeItem("ikb-industry-name");
   localStorage.removeItem("ikb-user-email");
-  window.location.href = "/login.html";
+  return pending;
 }
 
 // ---- Gmail Sync Endpoint (Uses dedicated GMAIL_API_BASE) ----
