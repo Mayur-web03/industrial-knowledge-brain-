@@ -114,4 +114,11 @@
   .nx-heading small {font-size:9px}
   .app .nx-heading button {padding:8px}
 }
-
+.app .sidebar-bottom {margin-top:auto}
+.app .graph-node-label {font-size:var(--node-label,12px);fill:var(--text);paint-order:stroke;stroke:var(--surface);stroke-width:3px}
+.app .graph-edge {vector-effect:non-scaling-stroke;stroke:var(--muted);opacity:.65}
+.app .graph-edge.dimmed {opacity:.15}
+.app .graph-edge.cascade-edge {stroke:var(--accent);opacity:1}
+.app .graph-node-group.dimmed {opacity:.35}
+.app .graph-node-group:focus-visible circle {stroke:var(--accent);stroke-width:3px}
+.nx-stack select {width:100%}
