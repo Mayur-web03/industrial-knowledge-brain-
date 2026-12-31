@@ -27,3 +27,7 @@ class RetrievalTests(unittest.TestCase):
             self.assertEqual([r["source"] for r in result["vector_results"]], ["b", "a"])
             self.assertEqual(result["vector_results"][0]["score"], 0.62)
             self.assertEqual({node["id"] for node in result["graph_context"]}, {"pump", "valve"})
+            restricted = service.retrieve("Pump104 maintenance", sources={"a"})
+            self.assertEqual([r["source"] for r in restricted["vector_results"]], ["a"])
+            self.assertEqual(service.vs.search.call_args.kwargs["sources"], {"a"})
+            self.assertEqual(service.retrieve("Pump104", sources=set())["vector_results"], [])
