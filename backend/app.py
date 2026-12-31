@@ -205,7 +205,7 @@ def _extend_knowledge_graph(industry_code: str, documents: dict):
         try:
             kg.load_graph(graph_path)
         except Exception as e:
-            print(f"Could not load existing graph, starting fresh: {e}")
+            raise RuntimeError("Existing graph cannot be loaded") from e
 
     all_entities = {}
     if os.path.exists(entities_path):
@@ -258,7 +258,7 @@ def _remove_document_from_knowledge_graph(industry_code: str, filename: str):
                 kg.remove_document(filename)
                 kg.save_graph(graph_path)
         except Exception as e:
-            print(f"Could not update graph after deleting {filename}: {e}")
+            raise RuntimeError("Graph cleanup failed") from e
 
 
 # ---------- Helper: Gmail Service Connection ----------
@@ -441,6 +441,35 @@ def get_file(filename: str, user: dict = Depends(get_current_user)):
     return FileResponse(file_path, filename=filename, headers={"X-Content-Type-Options": "nosniff"})
 
 
+@app.post("/documents/{filename}/reindex")
+def reindex_document(filename: str, user: dict = Depends(get_current_user)):
+    limit("upload_documents", user["user_id"], 6)
+    validate_filename(filename)
+    code = user["industry_code"]
+    path = os.path.join(get_raw_docs_dir(code), filename)
+    if not os.path.isfile(path) or os.path.islink(path):
+        raise HTTPException(404, "File not found")
+    if os.path.getsize(path) > 25 * 1024 * 1024:
+        raise HTTPException(413, "File is larger than 25 MiB")
+    with open(path, "rb") as source:
+        try:
+            text = extract_text(filename, source.read())
+        except Exception as exc:
+            raise HTTPException(422, "Unable to read this file") from exc
+    if not text.strip():
+        raise HTTPException(422, "No extractable text")
+    docs = {filename: text}
+    get_vector_store_for_industry(code).add_documents(docs)
+    failed = _extend_knowledge_graph(code, docs)
+    records = _load_metadata(code)
+    status = "partial" if filename in failed else "indexed"
+    for record in records:
+        if record["filename"] == filename:
+            record.update(describe(path, text), status=status)
+    _save_metadata(code, records)
+    return {"filename": filename, "status": status}
+
+
 @app.delete("/documents/{filename}")
 def delete_document(filename: str, user: dict = Depends(get_current_user)):
     validate_filename(filename)
@@ -454,18 +483,11 @@ def delete_document(filename: str, user: dict = Depends(get_current_user)):
         raise HTTPException(404, "File not found")
 
     try:
+        get_vector_store_for_industry(industry_code).delete_document(safe_filename)
+        _remove_document_from_knowledge_graph(industry_code, safe_filename)
         os.remove(file_path)
-    except OSError as e:
-        raise HTTPException(500, f"Could not delete file: {e}")
-
-    vector_store = get_vector_store_for_industry(industry_code)
-    if hasattr(vector_store, "delete_document"):
-        try:
-            vector_store.delete_document(safe_filename)
-        except Exception as e:
-            print(f"Vector store cleanup failed: {e}")
-
-    _remove_document_from_knowledge_graph(industry_code, safe_filename)
+    except Exception as exc:
+        raise HTTPException(500, "Could not finish removal. Retry or reindex this file.") from exc
     _remove_document_metadata(industry_code, safe_filename)
     _pipeline_cache.pop(industry_code, None)
 
