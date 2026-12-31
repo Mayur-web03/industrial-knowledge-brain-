@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import { askBrain, checkHealth, fetchFlags } from "./api";
+import { askBrain, checkHealth, fetchFlags, logoutUser } from "./api";
 import {
   loadSessions,
   saveSessions,
@@ -289,10 +289,9 @@ function AppRoutes() {
   );
 
   const handleLogout = useCallback(() => {
-    localStorage.removeItem("ikb-token");
-    localStorage.removeItem("ikb-industry-code");
-    localStorage.removeItem("ikb-industry-name");
-    localStorage.removeItem("ikb-user-email");
+    logoutUser().then((revoked) => {
+      if (!revoked) window.alert("Signed out on this device. The server could not confirm session revocation.");
+    });
     setToken(null);
     setIndustryName("");
     navigate("/");
