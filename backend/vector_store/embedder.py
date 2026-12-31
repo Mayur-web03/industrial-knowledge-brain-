@@ -69,10 +69,15 @@ class VectorStoreManager:
     def delete_document(self, name):
         self.collection.delete(where={"source_document": name})
 
-    def search(self, query: str, n_results: int = 3) -> list:
+    def search(self, query: str, n_results: int = 3, sources=None) -> list:
+        options = {}
+        if sources is not None:
+            if not sources:
+                return []
+            options["where"] = {"source_document": {"$in": sorted(sources)}}
         results = self.collection.query(
             query_texts=[query],
-            n_results=n_results
+            n_results=n_results, **options
         )
 
         output = []
