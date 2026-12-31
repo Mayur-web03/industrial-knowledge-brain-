@@ -10,7 +10,8 @@ from typing import List
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from auth.limits import limit
 
 
 from database import Base, engine
@@ -83,9 +84,9 @@ def get_metadata_path(industry_code: str) -> str:
 
 
 class QueryRequest(BaseModel):
-    query: str
-    n_results: int = 5
-    graph_depth: int = 1
+    query: str = Field(min_length=1, max_length=4000)
+    n_results: int = Field(default=5, ge=1, le=10)
+    graph_depth: int = Field(default=1, ge=0, le=3)
 
 
 class QueryResponse(BaseModel):
@@ -281,6 +282,7 @@ def validate_filename(name):
 
 @app.post("/upload")
 def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
+    limit("upload_documents", user["user_id"], 6)
     industry_code = user["industry_code"]
     if len(files) > 10 or sum(f.size or 0 for f in files) > 25 * 1024 * 1024:
         raise HTTPException(413, "Upload at most 10 files and 25 MiB per request")
@@ -331,6 +333,7 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
 
 @app.post("/ask", response_model=QueryResponse)
 def ask_question(request: QueryRequest, user: dict = Depends(get_current_user)):
+    limit("ask_question", user["user_id"], 20)
     pipeline = get_pipeline_for_industry(user["industry_code"])
     result = pipeline.ask(
         query=request.query,
@@ -420,6 +423,7 @@ def delete_document(filename: str, user: dict = Depends(get_current_user)):
 
 @app.post("/graph/rebuild")
 def rebuild_graph(user: dict = Depends(get_current_user)):
+    limit("rebuild_graph", user["user_id"], 2)
     industry_code = user["industry_code"]
     raw_docs_dir = get_raw_docs_dir(industry_code)
 
