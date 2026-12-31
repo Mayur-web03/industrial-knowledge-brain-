@@ -64,7 +64,10 @@ class RAGPipeline:
         # LLM-based grounding check — this is the signal that actually
         # reflects whether THIS answer is well supported, not just whether
         # retrieval found "similar-ish" text.
-        grounding = assess_confidence(query, retrieval["combined_text"], answer)
+        try:
+            grounding = assess_confidence(query, retrieval["combined_text"], answer)
+        except Exception:
+            grounding = {"confidence": 0, "reason": "Grounding check unavailable. Verify the sources."}
         
         retrieval_confidence = retrieval["confidence"]
         llm_confidence = grounding["confidence"]
