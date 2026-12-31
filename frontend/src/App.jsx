@@ -11,7 +11,8 @@ import {
 } from "./utils/chatStorage";
 import Sidebar from "./components/Sidebar";
 import ChatView from "./components/ChatView";
-import DocumentsView from "./components/DocumentsView";
+import Workspace from "./components/Workspace";
+import "./styles/workspace.css";
 import GraphView from "./components/GraphView";
 import FlaggedView from "./components/FlaggedView";
 import AuthGate from "./components/AuthGate";
@@ -24,7 +25,16 @@ function flagKey(f) {
 }
 
 function MainApp({ token, industryName, onLogout }) {
-  const [view, setView] = useState("chat");
+  const [view, changeView] = useState("overview");
+  const [focus, setFocus] = useState("");
+  function setView(next, id = "") {
+    changeView(next);
+    setFocus(id);
+    if (next === "chat" && id) {
+      handleNewChat();
+      setInput(id);
+    }
+  }
   const [theme, setTheme] = useState(() => localStorage.getItem("ikb-theme") || "dark");
 
   const [sessions, setSessions] = useState(() => {
@@ -107,13 +117,14 @@ function MainApp({ token, industryName, onLogout }) {
       .then(() => setBackendOnline(true))
       .catch(() => setBackendOnline(false));
 
+    if (["overview","assets","documents"].includes(view)) return;
     fetchFlags()
       .then(updateFlagsSafely)
       .catch((err) => {
         if (err.message?.includes("401")) onLogout();
         setFlags([]);
       });
-  }, [updateFlagsSafely, onLogout]);
+  }, [updateFlagsSafely, onLogout, view]);
 
   useEffect(() => {
     if (streamRef.current) {
@@ -193,13 +204,13 @@ function MainApp({ token, industryName, onLogout }) {
     setSessions((prev) => [fresh, ...prev]);
     setActiveSessionId(fresh.id);
     setInput("");
-    setView("chat");
+    changeView("chat");
   }
 
   function handleSwitchSession(id) {
     setActiveSessionId(id);
     setInput("");
-    setView("chat");
+    changeView("chat");
   }
 
   function handleDeleteSession(id) {
@@ -268,8 +279,9 @@ function MainApp({ token, industryName, onLogout }) {
             sessionTitle={activeSession?.title}
           />
         )}
-        {view === "documents" && <DocumentsView />}
-        {view === "graph" && <GraphView />}
+        {["overview","documents","assets"].includes(view) &&
+          <Workspace key={view} view={view} focus={focus} go={setView} updateFlags={updateFlagsSafely} industryName={industryName}/>}
+        {view === "graph" && <GraphView focus={focus} go={setView} />}
         {view === "flagged" && <FlaggedView flags={flags} />}
       </main>
     </div>
