@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { FileText, UploadCloud, Trash2, Download, Network, RotateCw } from "lucide-react";
-import { uploadFiles, deleteDocument, downloadRecord } from "../api";
+import { uploadFiles, deleteDocument, downloadRecord, reindexDocument } from "../api";
 
 export default function DocumentsView({ data, focus, refresh, go, preview }) {
   const [query,setQuery] = useState("");
@@ -35,6 +35,15 @@ export default function DocumentsView({ data, focus, refresh, go, preview }) {
     } catch (err) {
       setNotice([err.message]); setRetry(files);
     } finally { setBusy(""); }
+  }
+  async function reindex(name) {
+    setBusy("Refreshing the index…"); setNotice([]); setRetry([]);
+    try {
+      const result = await reindexDocument(name);
+      setNotice([name + (result.status === "indexed" ? " · Index refreshed" : " · Searchable, graph incomplete")]);
+      await refresh();
+    } catch (err) { setNotice([err.message]); }
+    finally { setBusy(""); }
   }
   async function remove(name) {
     if (!window.confirm("Delete " + name + " and its index entries and graph links?")) return;
@@ -82,6 +91,7 @@ export default function DocumentsView({ data, focus, refresh, go, preview }) {
         <em className={d.status}>{d.status}</em>
         <div className="nx-tools">
           {data.nodes.has(d.filename) && <button aria-label={"Explore " + d.filename} onClick={() => go("graph",d.filename)}><Network size={16}/></button>}
+          <button aria-label={"Reindex " + d.filename} title="Reindex saved file" disabled={!!busy} onClick={() => reindex(d.filename)}><RotateCw size={16}/></button>
           <button aria-label={"Download " + d.filename} onClick={() => downloadRecord(d.filename).catch(err => setNotice([err.message]))}><Download size={16}/></button>
           <button aria-label={"Delete " + d.filename} disabled={!!busy} onClick={() => remove(d.filename)}><Trash2 size={16}/></button>
         </div>
