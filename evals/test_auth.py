@@ -119,7 +119,15 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(upload("report.txt", b"Inspection report"), "partial")
             self.assertEqual(self.client.get("/graph").json()["nodes"], [])
             extract.extract_entities.side_effect = None
-            self.assertEqual(upload("report.txt", b"Inspection report"), "indexed")
+            before = self.client.get("/documents").json()["documents"][0]["upload_date"]
+            retry = self.client.post("/documents/report.txt/reindex")
+            self.assertEqual(retry.json()["status"], "indexed")
+            self.assertEqual(self.client.get("/documents").json()["documents"][0]["upload_date"], before)
+            self.assertEqual(self.client.post("/documents/missing.txt/reindex").status_code, 404)
+            store.delete_document.side_effect = RuntimeError("unavailable")
+            self.assertEqual(self.client.delete("/documents/report.txt").status_code, 500)
+            self.assertEqual(len(self.client.get("/documents").json()["documents"]), 1)
+            store.delete_document.reset_mock(side_effect=True)
             self.assertEqual(self.client.delete("/documents/report.txt").status_code, 200)
             self.assertEqual(self.client.get("/documents").json()["documents"], [])
             self.assertEqual(self.client.get("/graph").json()["nodes"], [])
