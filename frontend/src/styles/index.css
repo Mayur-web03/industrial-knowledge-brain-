@@ -1521,3 +1521,120 @@ html {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Copilot workspace */
+.app {
+  height:100dvh; background:var(--bg); --rail:254px;
+  --surface:color-mix(in srgb,var(--bg-elevated) 65%,var(--bg));
+  --muted:color-mix(in srgb,var(--text-muted) 80%,var(--text));
+}
+.app .sidebar {width:var(--rail); background:var(--surface); box-shadow:none}
+.app .sidebar-top {padding:22px 20px}
+.app .sidebar-top::before {display:none}
+.brand svg,.copilot-head svg,.blueprint h1 span {color:var(--accent)}
+.brand div {min-width:0}
+.brand strong {font-size:16px;letter-spacing:-.4px}
+.brand small,.copilot-head span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
+.app .sidebar-nav {padding:18px 12px;gap:5px}
+.app .nav-item,.app .theme-toggle,.app .new-chat-btn {
+  text-transform:none;letter-spacing:0;font:500 14px var(--font);border-radius:9px;
+  border-left:0;padding:11px 13px
+}
+.app .nav-icon {display:flex}
+.app .chat-sessions {padding:16px 12px 0;border-top:1px solid var(--border)}
+.app .new-chat-btn {background:var(--bg-raised);color:var(--text);border:1px solid var(--border-strong)}
+.app .new-chat-btn:hover {border-color:var(--accent)}
+.chat-sessions small,.blueprint small,.sources small {
+  font:500 10px var(--font-mono);letter-spacing:1.6px;text-transform:uppercase;color:var(--muted)
+}
+.chat-sessions small {padding:18px 10px 10px}
+.app .session-item {border-radius:8px;padding:10px}
+.app .session-item.active {background:var(--bg-raised)}
+.app .session-item.active .session-title {color:var(--text)}
+.app .session-title {font-size:13px}
+.app .main-content,.input-field-wrap,.app .input-bar input {min-width:0}
+.app .chat-view {background:radial-gradient(ellipse at top right,var(--surface),transparent 65%)}
+.copilot-head {display:flex;align-items:center;gap:11px;padding:0 28px;min-height:62px;border-bottom:1px solid var(--border);font-size:15px}
+.copilot-head span {border-left:1px solid var(--border-strong);padding-left:14px;font-size:13px}
+.app .chat-window {padding:0 22px;min-height:0}
+.app .welcome {text-align:left;max-width:860px;width:100%;padding:24px 0}
+.blueprint {
+  isolation:isolate;position:relative;overflow:hidden;padding:clamp(24px,4vw,48px);
+  border:1px solid var(--border);border-radius:21px;
+  background:linear-gradient(110deg,var(--surface) 45%,var(--signal-soft)),
+    linear-gradient(var(--grid-line) 1px,transparent 1px) 0 0/22px 22px,
+    linear-gradient(90deg,var(--grid-line) 1px,transparent 1px) 0 0/22px 22px;
+}
+.impeller {position:absolute;width:46%;height:110%;right:0;top:-5%;color:var(--signal);opacity:.78;z-index:-1}
+.blueprint small {color:var(--accent)}
+.welcome .blueprint h1 {
+  text-transform:none;letter-spacing:-.055em;font:600 clamp(40px,4.5vw,64px)/1.02 var(--font);
+  margin:17px 0;max-width:60%
+}
+.welcome .blueprint p {line-height:1.55;max-width:min(370px,56%);color:var(--muted);margin:0;font-size:15px}
+.app .suggestions {display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}
+.app .suggestion {
+  display:block;background:var(--surface);border:1px solid var(--border);box-shadow:none;
+  color:var(--muted);padding:20px;line-height:1.55;border-radius:15px;font-size:14px
+}
+.app .suggestion:hover {background:var(--bg-elevated);border-color:var(--accent)}
+.suggestion svg:first-child {color:var(--accent)}
+.suggestion svg+svg {float:right}
+.suggestion strong {display:block;margin:14px 0 5px;color:var(--text);font-size:15px}
+.chat-window .messages {max-width:860px;padding:26px 0;gap:30px}
+.chat-window .messages:empty {display:none}
+.chat-window .bubble {overflow-wrap:anywhere;max-width:95%}
+.chat-window .user .bubble {background:var(--bg-raised);border:1px solid var(--border);border-radius:16px 16px 4px 16px}
+.message details {font-size:13px;color:var(--muted);padding:4px 0}
+.message summary {cursor:pointer}
+.app .input-bar {
+  max-width:860px;width:calc(100% - 44px);background:var(--bg-elevated);border:1px solid var(--border-strong);
+  border-radius:18px;align-items:center;padding:10px;box-shadow:0 8px 32px #0001;margin:12px auto 0
+}
+.app .input-bar:focus-within {border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.app .input-bar input {background:none;border:0;box-shadow:none;font-size:15px;padding-left:4px}
+.app .input-bar>button {border-radius:12px}
+.context-note {font-size:11px;color:var(--muted);text-align:center;padding:10px 12px 16px}
+.streaming::after {content:"";display:inline-block;background:var(--accent);width:6px;height:1em;vertical-align:middle;margin-left:4px}
+.app .sources {display:flex;flex-wrap:wrap;gap:7px;max-width:100%}
+.sources small {width:100%;margin:7px 0 3px}
+.ref-number,.ref-chip {background:var(--signal-soft);border:0;border-radius:6px;cursor:pointer;color:var(--signal)}
+.ref-number {font-size:12px;padding:2px 5px;vertical-align:super}
+.ref-chip {display:flex;align-items:center;gap:6px;padding:7px 10px;font:500 12px var(--font);overflow-wrap:anywhere;text-align:left;max-width:100%}
+.ref-chip:hover,.ref-number:hover {outline:1px solid currentColor}
+.evidence {
+  margin:auto;width:min(940px,94vw);max-height:92dvh;border-radius:18px;border:1px solid var(--border-strong);
+  background:var(--bg-elevated);color:var(--text);padding:0;box-shadow:var(--shadow-md)
+}
+.evidence[open] {display:flex;flex-direction:column}
+.evidence::backdrop {background:#05090ebf;backdrop-filter:blur(5px)}
+.evidence header {display:flex;align-items:center;gap:12px;padding:16px;border-bottom:1px solid var(--border)}
+.evidence strong {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.evidence button,.evidence a,.nav-trigger {background:none;border:0;color:var(--text);cursor:pointer;display:grid;place-items:center}
+.evidence blockquote,.evidence p {margin:16px 20px;padding:0 14px;border-left:2px solid var(--accent);line-height:1.6;font-size:14px;overflow:auto;max-height:19dvh}
+.evidence iframe {width:100%;height:66dvh;border:none}
+.nav-trigger,.nav-scrim {display:none}
+@media(max-width:800px) {
+  .app .sidebar {display:none}
+  .app .sidebar.expanded {display:flex;position:fixed;inset:0 auto 0 0;z-index:42}
+  .app .sidebar-top {padding-left:55px}
+  .app .session-delete {opacity:1}
+  .nav-trigger {display:grid;position:fixed;left:12px;top:12px;width:36px;height:36px;z-index:43;border-radius:10px;background:var(--bg-raised)}
+  .nav-scrim {display:block;position:fixed;inset:0;background:#0008;border:none;z-index:41}
+  .copilot-head,.app .view-header {padding-left:60px}
+}
+@media(max-width:600px) {
+  .app .chat-window {padding:0 14px}
+  .app .welcome {padding:14px 0}
+  .blueprint {padding:22px 18px}
+  .impeller {width:54%;right:-12%;opacity:.42}
+  .welcome .blueprint h1 {font-size:37px;max-width:80%}
+  .welcome .blueprint p {max-width:82%;font-size:13px}
+  .app .suggestions {grid-template-columns:1fr;gap:8px;margin-top:10px}
+  .app .suggestion {padding:12px 12px 12px 44px;position:relative;font-size:13px}
+  .suggestion svg:first-child {position:absolute;left:12px;top:14px}
+  .suggestion strong {margin:0;font-size:14px}
+  .app .input-bar {width:calc(100% - 24px);gap:3px;padding:6px}
+  .app .input-bar input {font-size:16px}
+  .context-note {padding:8px 16px}
+}
