@@ -26,8 +26,13 @@ class PipelineTests(unittest.TestCase):
         with patch.dict(sys.modules, modules), patch.object(sys, "path", sys.path.copy()):
             pipeline = runpy.run_path(str(path))["RAGPipeline"]("IND0001")
             result = pipeline.ask("Inspection?", n_results=3, graph_depth=2)
+        retriever.retrieve.return_value = {"vector_results": [], "combined_text": "graph only"}
+        empty = pipeline.ask("Unrecorded asset?")
+        self.assertEqual(empty["confidence"], 0)
+        self.assertEqual(empty["sources"], [])
+        self.assertIn("insufficient evidence", empty["answer"])
         retrieval.HybridRetriever.assert_called_once_with("IND0001")
-        retriever.retrieve.assert_called_once_with("Inspection?", n_results=3, graph_depth=2)
+        retriever.retrieve.assert_any_call("Inspection?", n_results=3, graph_depth=2)
         llm.generate_answer.assert_called_once_with("Inspection?", "Inspection evidence")
         graph.get_compliance_gaps_for_entities.assert_called_once_with({"p101", "v22"}, "IND0001")
         self.assertEqual(result["sources"], ["b.pdf", "a.pdf"])
