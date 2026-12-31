@@ -39,7 +39,7 @@ class StreamTests(unittest.TestCase):
         llm.stream_answer.assert_called_once()
 
     def test_pdf_page_numbers_across_empty_pages(self):
-        with patch.dict(sys.modules, {"chromadb": Mock()}):
+        with patch.dict(sys.modules, {"chromadb": Mock(), "chromadb.utils": Mock()}):
             cls = runpy.run_path(str(BACKEND / "vector_store/embedder.py"))["VectorStoreManager"]
         store = cls.__new__(cls)
         store.industry_code = "T"
