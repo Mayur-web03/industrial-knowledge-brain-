@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles, Square, BookOpen, FileText } from "lucide-react";
 import { analyzeIncident } from "../api";
 import { Evidence, citedText } from "./Evidence";
-import { relatedLessons, metrics } from "../operations";
+import { relatedLessons, metrics, sourceAvailable } from "../operations";
 
 export default function Analysis({data,entries,focus,go,add}) {
   const [id,setId] = useState(focus || data.assets[0].id);
@@ -13,6 +13,7 @@ export default function Analysis({data,entries,focus,go,add}) {
   const [result,setResult] = useState(null);
   const [error,setError] = useState("");
   const [pdf,setPdf] = useState(null);
+  const show = item => setPdf({...item, unavailable: !sourceAvailable(item,data.docs)});
   const controller = useRef(null);
   useEffect(() => () => controller.current?.abort(), []);
   const analyses = entries.filter(r => r.kind === "analysis" && r.asset === asset.id);
@@ -54,8 +55,8 @@ export default function Analysis({data,entries,focus,go,add}) {
       {(status || result) && <section className="nx-panel ops-result">
         <header><h3 role="status">{status || (result.id ? "AI draft · #" + result.id : "Evidence needed")}</h3></header>
         {result && <p>{result.symptom}</p>}
-        <div className="ops-answer">{result ? citedText(result.answer,result.citations,setPdf) : draft}</div>
-        {result?.citations.map(c => <button key={c.number} className="nx-row" onClick={() => setPdf(c)}>
+        <div className="ops-answer">{result ? citedText(result.answer,result.citations,show) : draft}</div>
+        {result?.citations.map(c => <button key={c.number} className="nx-row" onClick={() => show(c)}>
           <FileText size={16}/><strong>[{c.number}] {c.source}</strong>{c.page && <small>Page {c.page}</small>}
         </button>)}
         {result?.id && <button className="nx-link" onClick={() => go("lessons", {asset:asset.id,analysis:result.id})}><BookOpen size={16}/> Review for lessons learned</button>}
@@ -72,7 +73,7 @@ export default function Analysis({data,entries,focus,go,add}) {
         {related.map(r => <button className="nx-row" key={r.id} onClick={() => go("lessons",{lesson:r.id})}>
           <strong>{r.title}</strong><small>{r.asset}</small></button>)}
       </section>
-      <section className="nx-panel"><h3>Asset context</h3><p>{asset.files.length} linked files · {asset.alerts.length} review flags</p>
+      <section className="nx-panel"><h3>Asset context</h3><p>Linked files {asset.files.length} · Review flags {asset.alerts.length}</p>
         <button className="nx-link" onClick={() => go("graph",asset.id)}>See connections</button>
       </section>
     </div>
