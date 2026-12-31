@@ -34,13 +34,14 @@ class RAGPipeline:
             "compliance_gaps": [],
         }
 
-    def stream(self, query, history, n_results=5, graph_depth=1):
+    def stream(self, query, history, n_results=5, graph_depth=1, sources=None, search_text=None):
         previous = [turn["content"] for turn in history if turn["role"] == "user"]
-        search = query
+        search = search_text or query
         if previous and (len(query.split()) <= 5 or re.search(
                 r"\b(it|that|those|them|its|they|same|earlier|these|this)\b", query, re.I)):
             search += "\n" + " ".join(q[:240] for q in previous[-2:])
-        retrieval = self.retriever.retrieve(search, n_results=n_results, graph_depth=graph_depth)
+        options = {"sources": sources} if sources is not None else {}
+        retrieval = self.retriever.retrieve(search, n_results=n_results, graph_depth=graph_depth, **options)
         rows = retrieval["vector_results"]
         if not rows:
             yield {"type": "done", **self._empty(query), "citations": []}
