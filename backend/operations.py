@@ -96,9 +96,13 @@ def append(user, payload, documents):
 
 
 def require_asset(user, asset):
-    nodes = load_graph(user["industry_code"])["nodes"]
+    graph = load_graph(user["industry_code"])
+    nodes = graph["nodes"]
     if not any(n["id"] == asset and n.get("type", "").lower() == "equipment" for n in nodes):
         raise HTTPException(404, "Equipment unavailable in this workspace")
+    return {e["source"] if e["target"] == asset else e["target"]
+            for e in graph.get("edges", graph.get("links", []))
+            if asset in (e["source"], e["target"])}
 
 
 def operations_router(pipeline_for, documents_for):
@@ -113,16 +117,20 @@ def operations_router(pipeline_for, documents_for):
     @router.post("", status_code=201)
     def record(item: Record, user: dict = Depends(get_current_user)):
         limit("journal", user["user_id"], 45)
-        require_asset(user, item.asset)
+        linked = require_asset(user, item.asset)
         docs = documents_for(user["industry_code"]) if getattr(item, "source", "") else []
-        if isinstance(item, Review) and item.state == "reviewed" and not item.source:
+        if isinstance(item, Review) and (item.state == "reviewed" or item.source) and item.source not in linked:
             raise HTTPException(422, "Attach a source before marking reviewed")
         return append(user, item.model_dump(mode="json"), docs)
 
     @router.post("/analysis")
     def investigate(item: Investigation, user: dict = Depends(get_current_user)):
         limit("ask_question", user["user_id"], 20)
-        require_asset(user, item.asset)
+        linked = require_asset(user, item.asset)
+        dates = {doc["filename"]: doc.get("upload_date") for doc in documents_for(user["industry_code"])
+                 if doc["filename"] in linked}
+        if not dates:
+            raise HTTPException(422, "Link a source document to this asset before investigating.")
         question = (f"Investigate the possible root cause of this reported symptom for {item.asset}: "
                     f"{item.symptom}. Separate observed facts from hypotheses. Use numbered evidence. "
                     "Explain what the records cannot establish and what evidence a reviewer should verify. "
@@ -131,8 +139,11 @@ def operations_router(pipeline_for, documents_for):
         def events():
             try:
                 pipeline = pipeline_for(user["industry_code"])
-                for event in pipeline.stream(question, [], n_results=5, graph_depth=1):
+                for event in pipeline.stream(question, [], n_results=5, graph_depth=0,
+                                             sources=set(dates), search_text=f"{item.asset} {item.symptom}"):
                     if event["type"] == "done" and event.get("citations"):
+                        for citation in event["citations"]:
+                            citation["source_date"] = dates[citation["source"]]
                         payload = {"kind": "analysis", **item.model_dump(),
                                    "answer": event["answer"], "citations": event["citations"]}
                         event = {**event, "entry": append(user, payload, [])}
