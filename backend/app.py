@@ -5,11 +5,11 @@ import os
 import sys
 import base64
 from datetime import datetime, timezone
-from typing import List
+from typing import List, Literal
 
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from auth.limits import limit
 
@@ -173,7 +173,7 @@ def extract_text(filename: str, content: bytes) -> str:
 
     if ext == "pdf":
         reader = PdfReader(io.BytesIO(content))
-        return "\n\n".join(page.extract_text() or "" for page in reader.pages)
+        return "\f".join((page.extract_text() or "").replace("\f", " ") for page in reader.pages)
 
     if ext == "docx":
         doc = DocxDocument(io.BytesIO(content))
@@ -330,6 +330,32 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
 
 
 # ---------- Protected Endpoints ----------
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class StreamRequest(QueryRequest):
+    history: list[ChatTurn] = Field(default_factory=list, max_length=8)
+
+
+@app.post("/ask/stream")
+def stream_question(request: StreamRequest, user: dict = Depends(get_current_user)):
+    limit("ask_question", user["user_id"], 20)
+
+    def events():
+        try:
+            pipeline = get_pipeline_for_industry(user["industry_code"])
+            history = [turn.model_dump() for turn in request.history]
+            for event in pipeline.stream(request.query, history, request.n_results, request.graph_depth):
+                yield json.dumps(event) + "\n"
+        except Exception:
+            yield '{"type":"error","message":"Answer interrupted. Please retry."}\n'
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
 
 @app.post("/ask", response_model=QueryResponse)
 def ask_question(request: QueryRequest, user: dict = Depends(get_current_user)):
