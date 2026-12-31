@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import Truncate from "./Truncate";
 import { uploadFiles } from "../api";
 
+import { Activity, ArrowUpRight, ArrowUp, Network, BookOpen, FileText, Square, Sparkles } from "lucide-react";
+import { Evidence, citedText } from "./Evidence";
+import Impeller from "./Impeller";
+
 const SUGGESTIONS = [
-  "why did pump 101 show vibration issues",
-  "what does OISD-105 require for boiler inspection",
-  "is pump 104 connected to the boiler-3 incident",
+  [Activity, "Troubleshoot", "Why did Pump-101 show elevated vibration?"],
+  [BookOpen, "Check a procedure", "What are the warning thresholds in SP-45?"],
+  [Network, "Trace an incident", "How is Pump-104 linked to the Boiler-3 incident?"],
 ];
 
 const RCA_LABELS = ["SYMPTOM", "CONTRIBUTING FACTOR", "ROOT CAUSE", "RECOMMENDATION"];
@@ -67,7 +71,7 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-function StructuredBlock({ sections }) {
+function StructuredBlock({ sections, render }) {
   return (
     <div className="rca-block">
       {sections.map((s, i) => (
@@ -75,7 +79,7 @@ function StructuredBlock({ sections }) {
           <div className={`rca-label rca-label-${s.label.toLowerCase().replace(/\s+/g, "-")}`}>
             {s.label}
           </div>
-          <div className="rca-content">{s.content}</div>
+          <div className="rca-content">{render(s.content)}</div>
         </div>
       ))}
     </div>
@@ -112,9 +116,11 @@ function ConfidenceBadge({ score }) {
 }
 
 export default function ChatView({
-  messages, input, setInput, loading, flags, flagsExpanded, setFlagsExpanded,
+  messages, input, setInput, loading, draft, onStop, flags, flagsExpanded, setFlagsExpanded,
   onDismissFlags, streamRef, handleSend, handleSubmit, setView, sessionTitle,
 }) {
+  const [evidence, setEvidence] = useState(null);
+  useEffect(() => setEvidence(null), [sessionTitle]);
   const inputRef = useRef(null);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef(null);
@@ -346,6 +352,11 @@ export default function ChatView({
 
   return (
     <div className="view chat-view">
+      {evidence && <Evidence item={evidence} close={() => setEvidence(null)}/>}
+      <div className="copilot-head">
+        <Sparkles size={17}/> <strong>Copilot</strong>
+        <span>{sessionTitle || "New Chat"}</span>
+      </div>
       {flags.length > 0 && (
         <div className="flag-card">
           <div className="flag-card-header">
@@ -396,12 +407,17 @@ export default function ChatView({
       <div className="chat-window" ref={streamRef}>
         {messages.length === 0 && (
           <div className="welcome">
-            <h1>What do you want to know?</h1>
-            <p>Ask about equipment, maintenance history, or safety procedures.</p>
+            <section className="blueprint">
+              <Impeller/>
+              <small>Industrial Nexus / Copilot</small>
+              <h1>Ask about<br/>your plant<span>.</span></h1>
+              <p>Explore maintenance records, procedures and incidents with links to the original documents.</p>
+            </section>
             <div className="suggestions">
-              {SUGGESTIONS.map((s) => (
-                <button key={s} className="suggestion" onClick={() => handleSend(s)}>
-                  {s}
+              {SUGGESTIONS.map(([Icon, label, prompt]) => (
+                <button key={label} className="suggestion" onClick={() => handleSend(prompt)} disabled={loading}>
+                  <Icon size={21}/><ArrowUpRight size={16}/>
+                  <strong>{label}</strong>{prompt}
                 </button>
               ))}
             </div>
@@ -414,6 +430,8 @@ export default function ChatView({
               ? [...new Set(m.sources.filter(Boolean))]
               : [];
 
+            const refs = m.citations ?? uniqueSources.map((source, index) => ({ source, number: index + 1 }));
+            const render = text => citedText(text, refs, setEvidence);
             const isAssistant = m.role === "assistant" && !m.error;
             const structured = isAssistant ? parseStructuredAnswer(m.text) : null;
             const hasComplianceGaps = isAssistant && m.compliance_gaps && m.compliance_gaps.length > 0;
@@ -423,12 +441,12 @@ export default function ChatView({
               <div className={`message ${m.role}`} key={i}>
                 {agent && (
                   <div className="agent-badge">
-                    <span className="agent-icon">{agent.icon}</span>
+                    <span className="agent-icon"><Sparkles size={13}/></span>
                     {agent.name}
                   </div>
                 )}
                 <div className={`bubble ${m.error ? "error" : ""}`}>
-                  {structured ? <StructuredBlock sections={structured.sections} /> : m.text}
+                  {structured ? <StructuredBlock sections={structured.sections} render={render}/> : isAssistant ? render(m.text) : m.text}
                 </div>
                 {hasComplianceGaps && <ComplianceGapCard gaps={m.compliance_gaps} />}
                 {isAssistant && m.confidence !== undefined && (
@@ -441,15 +459,13 @@ export default function ChatView({
                     <small>35% retrieval score and 65% AI grounding check. Verify the cited documents before acting.</small>
                   </details>
                 )}
-                {uniqueSources.length > 0 && (
+                {refs.length > 0 && (
                   <div className="sources">
-                    {uniqueSources.map((s, idx) => (
-                      <Truncate
-                        key={`${s}-${idx}`}
-                        text={s}
-                        maxLength={22}
-                        className="source-tag"
-                      />
+                    <small>Retrieved sources</small>
+                    {refs.map(item => (
+                      <button className="ref-chip" key={item.number} onClick={() => setEvidence(item)}>
+                        <FileText size={14}/> [{item.number}] {item.source}{item.page ? " · p. " + item.page : ""}
+                      </button>
                     ))}
                   </div>
                 )}
@@ -482,11 +498,12 @@ export default function ChatView({
             );
           })}
 
-          {loading && (
+          {draft && (
             <div className="message assistant">
-              <div className="bubble typing">
-                <span className="dot" /><span className="dot" /><span className="dot" />
+              <div className="agent-badge" role="status"><Sparkles size={14}/>
+                {draft.checking ? "Checking sources" : draft.text ? "Writing answer" : "Searching documents"}
               </div>
+              <div className="bubble streaming">{draft.text}</div>
             </div>
           )}
         </div>
@@ -555,7 +572,9 @@ export default function ChatView({
           <input
             ref={inputRef}
             type="text"
-            placeholder={listening ? "Listening..." : "Ask a question..."}
+            aria-label="Ask Copilot"
+            maxLength={4000}
+            placeholder={listening ? "Listening..." : messages.length ? "Ask a follow-up…" : "Ask about your documents…"}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={loading}
@@ -585,10 +604,11 @@ export default function ChatView({
             </button>
           )}
         </div>
-        <button type="submit" disabled={loading || !input.trim()} aria-label="Send">
-          →
-        </button>
+        {loading ? <button type="button" onClick={onStop} aria-label="Stop response"><Square size={15} fill="currentColor"/></button> :
+          <button type="submit" disabled={!input.trim()} aria-label="Send"><ArrowUp size={20}/></button>}
       </form>
+      <div className="context-note">{loading && !draft ? "Answer in progress in another chat" :
+        "Uses up to 4 previous exchanges in this chat. Verify important details in the sources."}</div>
     </div>
   );
 }
