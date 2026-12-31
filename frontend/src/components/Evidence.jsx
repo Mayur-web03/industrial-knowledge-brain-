@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { FileText, X, ExternalLink } from "lucide-react";
 import { fetchPdf } from "../api";
+
+const PdfPage = lazy(() => import("./PdfPage"));
 
 export function citedText(text, citations, open) {
   return text.split(/(\[\d+\])/g).map((part, index) => {
@@ -45,7 +47,7 @@ export function Evidence({ item, close }) {
       <button onClick={close} aria-label="Close document"><X size={20}/></button>
     </header>
     {item.excerpt && <blockquote>{item.excerpt}</blockquote>}
-    {pdf && (url ? <iframe title={item.source} src={url}/> : <p role="status">{error || "Loading document…"}</p>)}
+    {pdf && (url ? <Suspense fallback={<p>Opening page…</p>}><PdfPage url={url} initialPage={item.page}/></Suspense> : <p role="status">{error || "Loading document…"}</p>)}
     {!pdf && !item.excerpt && <p>Open this file in Documents to read it.</p>}
   </dialog>;
 }
