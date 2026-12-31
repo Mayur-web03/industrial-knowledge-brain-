@@ -39,21 +39,31 @@ class VectorStoreManager:
         metadatas = []
 
         for doc_name, text in documents.items():
-            chunks = [c.strip() for c in text.split("\n\n") if c.strip()]
-
-            for i, chunk in enumerate(chunks):
-                chunk_id = f"{doc_name}_chunk{i}"
-                ids.append(chunk_id)
-                texts.append(chunk)
-                metadatas.append({"source_document": doc_name, "chunk_index": i})
+            index = 0
+            for page, body in enumerate(text.split("\f"), 1):
+                for chunk in body.split("\n\n"):
+                    if not chunk.strip():
+                        continue
+                    ids.append(f"{doc_name}_chunk{index}")
+                    texts.append(chunk.strip())
+                    meta = {"source_document": doc_name, "chunk_index": index}
+                    if doc_name.lower().endswith(".pdf"):
+                        meta["page"] = page
+                    metadatas.append(meta)
+                    index += 1
 
         if texts:
-            self.collection.add(
+            for name in documents:
+                self.delete_document(name)
+            self.collection.upsert(
                 ids=ids,
                 documents=texts,
                 metadatas=metadatas
             )
             print(f"[{self.industry_code}] Added {len(texts)} chunks from {len(documents)} documents to vector store.")
+
+    def delete_document(self, name):
+        self.collection.delete(where={"source_document": name})
 
     def search(self, query: str, n_results: int = 3) -> list:
         results = self.collection.query(
@@ -66,6 +76,7 @@ class VectorStoreManager:
             output.append({
                 "text": results["documents"][0][i],
                 "source": results["metadatas"][0][i]["source_document"],
+                "page": results["metadatas"][0][i].get("page"),
                 "distance": results["distances"][0][i]
             })
         return output
