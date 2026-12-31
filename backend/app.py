@@ -15,6 +15,7 @@ from auth.limits import limit
 
 
 from database import Base, engine
+from catalog import describe, enrich, fingerprint
 from auth.auth_routes import router as auth_router
 from auth.auth_utils import get_current_user
 
@@ -108,7 +109,7 @@ def _bootstrap_metadata_from_raw_docs(industry_code: str, records: list[dict]) -
 
     changed = False
     for fname in sorted(os.listdir(raw_docs_dir)):
-        if fname.startswith("."):
+        if fname.startswith(".") or not fname.lower().endswith((".pdf", ".txt", ".docx")):
             continue
         if fname not in known_filenames:
             file_path = os.path.join(raw_docs_dir, fname)
@@ -116,7 +117,7 @@ def _bootstrap_metadata_from_raw_docs(industry_code: str, records: list[dict]) -
             records.append({
                 "filename": fname,
                 "upload_date": datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat(),
-                "status": "indexed",
+                "status": "unverified",
             })
             changed = True
 
@@ -138,18 +139,27 @@ def _load_metadata(industry_code: str) -> list[dict]:
         except (json.JSONDecodeError, FileNotFoundError):
             records = []
 
-    return _bootstrap_metadata_from_raw_docs(industry_code, records)
+    records = _bootstrap_metadata_from_raw_docs(industry_code, records)
+    missing = any(not r.get("digest") for r in records)
+    valid = enrich(records, get_raw_docs_dir(industry_code))
+    if missing or len(valid) != len(records):
+        _save_metadata(industry_code, valid)
+    return valid
 
 
 def _save_metadata(industry_code: str, records: list[dict]):
-    with open(get_metadata_path(industry_code), "w") as f:
+    from tempfile import NamedTemporaryFile
+    path = get_metadata_path(industry_code)
+    with NamedTemporaryFile("w", dir=os.path.dirname(path), delete=False) as f:
         json.dump(records, f, indent=2)
+    os.replace(f.name, path)
 
 
-def _register_document(industry_code: str, filename: str, status: str = "indexed"):
+def _register_document(industry_code: str, filename: str, status: str = "indexed", text: str = ""):
     records = _load_metadata(industry_code)
     records = [r for r in records if r["filename"] != filename]
     records.insert(0, {
+        **describe(os.path.join(get_raw_docs_dir(industry_code), filename), text),
         "filename": filename,
         "upload_date": datetime.now(timezone.utc).isoformat(),
         "status": status,
@@ -186,7 +196,6 @@ def extract_text(filename: str, content: bytes) -> str:
 
 def _extend_knowledge_graph(industry_code: str, documents: dict):
     from knowledge_graph.graph_builder import KnowledgeGraphBuilder
-    from ingestion.entity_extractor import extract_entities
     processed_dir = get_processed_dir(industry_code)
     graph_path = os.path.join(processed_dir, "knowledge_graph.json")
     entities_path = os.path.join(processed_dir, "all_entities.json")
@@ -208,8 +217,11 @@ def _extend_knowledge_graph(industry_code: str, documents: dict):
 
     for doc_name, text in documents.items():
         try:
+            from ingestion.entity_extractor import extract_entities
             entities = extract_entities(text)
         except Exception as e:
+            kg.remove_document(doc_name)
+            all_entities.pop(doc_name, None)
             print(f"Entity extraction failed for {doc_name}: {e}")
             continue
         all_entities[doc_name] = entities
@@ -218,6 +230,8 @@ def _extend_knowledge_graph(industry_code: str, documents: dict):
     kg.save_graph(graph_path)
     with open(entities_path, "w") as f:
         json.dump(all_entities, f, indent=2)
+    _pipeline_cache.pop(industry_code, None)
+    return set(documents) - set(all_entities)
 
 
 def _remove_document_from_knowledge_graph(industry_code: str, filename: str):
@@ -275,7 +289,7 @@ def health_check():
 # ---------- Document Upload Endpoint ----------
 
 def validate_filename(name):
-    if (not name or any(c in name for c in "/\\:\x00")
+    if (not name or name.startswith(".") or any(c in name for c in "/\\:\x00")
             or not name.lower().endswith((".pdf", ".txt", ".docx"))):
         raise HTTPException(400, "Use a plain PDF, TXT or DOCX filename")
 
@@ -291,10 +305,22 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
     raw_docs_dir = get_raw_docs_dir(industry_code)
 
     results = []
+    records = _load_metadata(industry_code)
+    known = {r["digest"]: r["filename"] for r in records if r["status"] == "indexed"}
     documents = {}
+    pending = {}
 
     for file in files:
         content = file.file.read()
+        digest = fingerprint(content)
+        if digest in known:
+            results.append({"filename": file.filename, "status": "duplicate",
+                            "message": f"Same content as {known[digest]}"})
+            continue
+        if file.filename in pending:
+            results.append({"filename": file.filename, "status": "error",
+                            "message": "Repeated filename in this batch"})
+            continue
         try:
             text = extract_text(file.filename, content)
             if not text.strip():
@@ -305,26 +331,23 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
                 })
                 continue
 
-            safe_filename = os.path.basename(file.filename)
-            dest_path = os.path.join(raw_docs_dir, safe_filename)
-            with open(dest_path, "wb") as f:
-                f.write(content)
-
+            pending[file.filename] = content
+            known[digest] = file.filename
             documents[file.filename] = text
-            results.append({"filename": file.filename, "status": "indexed"})
-        except Exception as e:
-            results.append({
-                "filename": file.filename,
-                "status": "error",
-                "message": str(e),
-            })
+        except Exception:
+            results.append({"filename": file.filename, "status": "error",
+                            "message": "Unable to read this file"})
 
     if documents:
         get_vector_store_for_industry(industry_code).add_documents(documents)
-        for filename in documents:
-            _register_document(industry_code, filename, status="indexed")
-
-        _extend_knowledge_graph(industry_code, documents)
+        for name, content in pending.items():
+            with open(os.path.join(raw_docs_dir, name), "wb") as f:
+                f.write(content)
+        failed = _extend_knowledge_graph(industry_code, documents)
+        for name, text in documents.items():
+            status = "partial" if name in failed else "indexed"
+            _register_document(industry_code, name, status=status, text=text)
+            results.append({"filename": name, "status": status})
 
     return {"results": results}
 
@@ -403,7 +426,8 @@ def cascade_risk(node_id: str, depth: int = 2, user: dict = Depends(get_current_
 @app.get("/documents")
 def list_documents(user: dict = Depends(get_current_user)):
     return {
-        "documents": _load_metadata(user["industry_code"])
+        "documents": [{k: v for k, v in row.items() if k != "digest"}
+                      for row in _load_metadata(user["industry_code"])]
     }
 
 
@@ -443,6 +467,7 @@ def delete_document(filename: str, user: dict = Depends(get_current_user)):
 
     _remove_document_from_knowledge_graph(industry_code, safe_filename)
     _remove_document_metadata(industry_code, safe_filename)
+    _pipeline_cache.pop(industry_code, None)
 
     return {"status": "deleted", "filename": safe_filename}
 
@@ -455,7 +480,7 @@ def rebuild_graph(user: dict = Depends(get_current_user)):
 
     documents = {}
     for fname in sorted(os.listdir(raw_docs_dir)):
-        if fname.startswith("."):
+        if fname.startswith(".") or not fname.lower().endswith((".pdf", ".txt", ".docx")):
             continue
         file_path = os.path.join(raw_docs_dir, fname)
         with open(file_path, "rb") as f:
@@ -476,7 +501,12 @@ def rebuild_graph(user: dict = Depends(get_current_user)):
     if os.path.exists(entities_path):
         os.remove(entities_path)
 
-    _extend_knowledge_graph(industry_code, documents)
+    failed = _extend_knowledge_graph(industry_code, documents)
+    records = _load_metadata(industry_code)
+    for record in records:
+        if record["status"] == "partial" and record["filename"] in documents and record["filename"] not in failed:
+            record["status"] = "indexed"
+    _save_metadata(industry_code, records)
     return {"status": "rebuilt", "count": len(documents)}
 
 
