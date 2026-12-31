@@ -1,3 +1,4 @@
+import { historyFor, readAnswer } from "./stream";
 const API_BASE_URL = (import.meta.env.VITE_API_BASE || "http://localhost:8000").replace(/\/+$/, "");
 const GMAIL_API_BASE = (import.meta.env.VITE_GMAIL_API_BASE || API_BASE_URL).replace(/\/+$/, "");
 
@@ -178,4 +179,25 @@ export async function fetchDocuments() {
 export function getDocumentUrl(filename) {
   const token = localStorage.getItem("ikb-token");
   return `${API_BASE_URL}/files/${encodeURIComponent(filename)}?token=${token}`;
+}
+export async function streamBrain(query, messages, signal, update) {
+  const response = await fetch(API_BASE_URL + "/ask/stream", {
+    method: "POST", signal,
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ query, history: historyFor(messages) }),
+  });
+  handleAuthFailure(response);
+  if (response.status === 429) throw new Error("Please retry in " + response.headers.get("Retry-After") + " seconds.");
+  if (!response.ok) throw new Error("Unable to start an answer. Please try again.");
+  return readAnswer(response.body, update);
+}
+
+export async function fetchPdf(name, signal) {
+  const response = await fetch(API_BASE_URL + "/files/" + encodeURIComponent(name),
+    { headers: authHeaders(), signal });
+  handleAuthFailure(response);
+  if (!response.ok || !response.headers.get("Content-Type")?.startsWith("application/pdf")) {
+    throw new Error("This PDF is unavailable. It may have been removed.");
+  }
+  return response.blob();
 }
