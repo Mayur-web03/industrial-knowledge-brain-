@@ -38,6 +38,11 @@ export default function Assets({ data, focus, go, preview }) {
             <button className="nx-link" onClick={() => go("graph",asset.id)}><Network size={16}/> Explore graph</button>
           </div>
         </section>
+        <div className="nx-tools">
+          <button onClick={() => go("maintenance",asset.id)}>Condition trends</button>
+          <button onClick={() => go("analysis",asset.id)}>Investigate</button>
+          <button onClick={() => go("compliance",asset.id)}>Review records</button>
+        </div>
         {!!asset.alerts.length && <section className="nx-panel">
           <h3>Incident links to review</h3><p>Shared records suggest a connection. Check the evidence before drawing conclusions.</p>
           {asset.alerts.map((f,i) => <button key={i} className="nx-row" onClick={() => go("graph",f.related_incident)}>
