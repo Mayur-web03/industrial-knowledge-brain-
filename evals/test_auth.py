@@ -17,7 +17,7 @@ class AuthTests(unittest.TestCase):
         cls.enterClassContext(patch.object(sys, "path", [
             str(Path(__file__).resolve().parents[1] / "backend"), *sys.path
         ]))
-        cls.enterClassContext(patch.dict(os.environ, {"JWT_SECRET": secrets.token_hex(32)}))
+        cls.enterClassContext(patch.dict(os.environ, {"JWT_SECRET": secrets.token_hex(32), "REDIS_URL": ""}))
         import database
         engine = create_engine("sqlite://", poolclass=StaticPool,
                                connect_args={"check_same_thread": False})
@@ -40,6 +40,25 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(self.client.post("/auth/signup", json=duplicate).status_code, 409)
         self.assertEqual(self.client.post("/upload", headers=headers,
                                           files={"files": ("bad.exe", b"test")}).status_code, 400)
+
+        self.assertNotIn("session_id", self.client.get("/auth/me", headers=headers).json())
+        self.assertEqual(self.client.post("/auth/logout", headers=headers).status_code, 204)
+        self.assertEqual(self.client.get("/auth/me", headers=headers).status_code, 401)
+        original = {"Authorization": "Bearer " + response.json()["token"]}
+        self.assertEqual(self.client.get("/auth/me", headers=original).status_code, 200)
+
+    def test_limits(self):
+        from auth import limits
+        with patch.object(limits, "_counts", {}), patch.object(limits, "time") as clock:
+            clock.time.return_value = 123
+            for _ in range(8):
+                limits.limit("login-account", self.creds["email"], 8)
+            blocked = self.client.post("/auth/login", json=self.creds)
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(blocked.headers["retry-after"], "57")
+            limits.limit("login-account", "another@example.org", 8)
+            clock.time.return_value = 180
+            limits.limit("login-account", self.creds["email"], 8)
 
     def test_reserved_workspace(self):
         payload = dict(self.signup, industry_code="IND0001")
