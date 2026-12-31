@@ -1,0 +1,60 @@
+.app .sidebar {overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+.app .sidebar-nav {padding-block:12px;gap:2px}
+.app .sidebar-nav .nav-item {width:100%;padding-block:9px}
+.ops-label {display:block;font:500 10px var(--font-mono);letter-spacing:1.6px;color:var(--muted);text-transform:uppercase;padding:14px 14px 8px;margin-top:7px;border-top:1px solid var(--border)}
+.app .chat-sessions {min-height:175px}
+.nx-page .nx-stack,.nx-page .nx-grid {align-content:start;align-items:start}
+.nx-page .nx-stack {grid-template-columns:minmax(0,1fr)}
+.ops-form {display:grid;gap:15px;align-content:start;grid-template-columns:minmax(0,1fr)}
+.ops-form label {display:grid;gap:7px;color:var(--muted);font:500 13px var(--font);min-width:0}
+.ops-form label.ops-check {display:flex;align-items:center;cursor:pointer}
+.ops-form .ops-check input {width:17px;height:17px;flex:none;accent-color:var(--accent)}
+.app .ops-form :is(select,textarea,input:not([type=checkbox])) {
+  font:400 14px/1.55 var(--font);color:var(--text);border:1px solid var(--border-strong);
+  border-radius:10px;background:var(--bg);padding:10px 12px;width:100%;min-width:0;color-scheme:dark
+}
+[data-theme=light] .app .ops-form :is(select,textarea,input:not([type=checkbox])) {color-scheme:light}
+.ops-form textarea {resize:vertical;min-height:104px}
+.ops-form input::placeholder,.ops-form textarea::placeholder {color:var(--text-muted)}
+.app .nx-page :is(button,input,select,textarea,summary):focus-visible {outline:2px solid var(--signal);outline-offset:2px}
+.app .nx-page .nx-action:hover {filter:brightness(1.12)}
+.ops-big {font:600 44px var(--font);letter-spacing:-.05em;margin:10px 0}
+.ops-big small {letter-spacing:normal}
+.ops-plot {margin:12px 0 16px;background:linear-gradient(180deg,var(--signal-soft),transparent);border-radius:14px;padding:10px 14px 4px;border:1px solid var(--border)}
+.ops-plot svg {display:block;width:100%}
+.ops-plot p {font:500 11px var(--font-mono);color:var(--signal);padding:8px 0}
+.ops-plot span {color:var(--accent)}
+.nx-page .ops-empty {display:grid;justify-items:center;gap:10px;align-content:center;min-height:208px;text-align:center;background:radial-gradient(ellipse at center,var(--signal-soft),transparent 76%)}
+.ops-empty svg {color:var(--signal)}
+.nx-page summary {cursor:pointer;font-size:14px;padding-block:6px}
+.ops-counts {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.ops-counts button {padding:16px 20px;background:var(--surface);color:var(--muted);border:1px solid var(--border);border-radius:15px}
+.ops-counts b {display:block;margin-bottom:4px;color:var(--text);font-size:27px;letter-spacing:-.04em}
+.app .ops-segments [aria-pressed=true],.ops-counts [aria-pressed=true] {border-color:var(--signal);background:var(--signal-soft);color:var(--text)}
+.ops-counts button:hover {border-color:var(--signal)}
+.nx-grid.ops-compliance {grid-template-columns:minmax(295px,.84fr) minmax(0,1.16fr)}
+.ops-compliance .nx-picker {position:sticky;top:16px;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+.ops-compliance .nx-picker small {display:block;margin-top:3px}
+.ops-compliance .nx-picker button {padding:14px 10px;gap:10px}
+.ops-log,.ops-answer {margin-top:14px;border-top:1px solid var(--border);padding-top:14px;font-size:14px}
+.ops-answer,.ops-log p,.ops-lesson p {white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere}
+.ops-result {border-top:2px solid var(--signal)}
+.ops-result .nx-link,.ops-lesson .nx-link {margin-top:14px}
+.ops-lesson summary {font-size:16px;font-weight:600}
+.ops-lesson summary small {display:block;margin:8px 0 0 19px}
+.ops-lesson[open] {border-color:var(--signal)}
+.ops-lesson h4 {font:500 11px var(--font-mono);color:var(--signal);letter-spacing:1.2px;text-transform:uppercase;margin:20px 0 4px}
+.nx-page > [role=alert] {position:sticky;top:8px;z-index:2;background:var(--bg-elevated);padding:14px;border:1px solid var(--error);border-radius:10px}
+@media(max-width:1050px) {
+  .nx-grid.ops-compliance {grid-template-columns:minmax(0,1fr)}
+  .ops-compliance .nx-picker {position:static;max-height:260px}
+}
+@media(max-width:650px) {
+  .ops-counts {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ops-counts button {padding:12px}
+  .ops-segments {gap:5px}
+  .ops-segments button {padding-inline:8px}
+  .nx-page .nx-grid {grid-template-columns:minmax(0,1fr)}
+  .nx-panel header {flex-wrap:wrap}
+  .nx-page .ops-form :is(input,textarea,select) {font-size:16px}
+}
