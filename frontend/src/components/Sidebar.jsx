@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Boxes, MessagesSquare, Network, Files, TriangleAlert, Sun, Moon, LogOut, Menu, X } from "lucide-react";
+import { LayoutDashboard, Cog, Boxes, MessagesSquare, Network, Files, TriangleAlert, Sun, Moon, LogOut, Menu, X } from "lucide-react";
 import Truncate from "./Truncate";
 
 export default function Sidebar({
@@ -9,6 +9,8 @@ export default function Sidebar({
 }) {
   const [open, setOpen] = useState(false);
   const navItems = [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "assets", label: "Asset intelligence", icon: Cog },
     { id: "chat", label: "Copilot", icon: MessagesSquare },
     { id: "graph", label: "Knowledge graph", icon: Network },
     { id: "documents", label: "Documents", icon: Files },
