@@ -176,10 +176,6 @@ export async function fetchDocuments() {
   return res.json();
 }
 
-export function getDocumentUrl(filename) {
-  const token = localStorage.getItem("ikb-token");
-  return `${API_BASE_URL}/files/${encodeURIComponent(filename)}?token=${token}`;
-}
 export async function streamBrain(query, messages, signal, update) {
   const response = await fetch(API_BASE_URL + "/ask/stream", {
     method: "POST", signal,
