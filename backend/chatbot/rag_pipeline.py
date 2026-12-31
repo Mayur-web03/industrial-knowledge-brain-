@@ -1,10 +1,11 @@
+import re
 import sys
 import os
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 
 from vector_store.retriever import HybridRetriever
-from chatbot.llm_client import generate_answer, assess_confidence
+from chatbot.llm_client import generate_answer, assess_confidence, stream_answer
 from knowledge_graph.graph_queries import get_compliance_gaps_for_entities
 
 
@@ -16,18 +17,50 @@ class RAGPipeline:
     def ask(self, query: str, n_results: int = 5, graph_depth: int = 1) -> dict:
         retrieval = self.retriever.retrieve(query, n_results=n_results, graph_depth=graph_depth)
         if not retrieval["vector_results"]:
-            return {
-                "query": query,
-                "answer": "I found insufficient evidence in the indexed documents to answer this question.",
-                "sources": [],
-                "graph_entities": [],
-                "raw_context": "",
-                "confidence": 0,
-                "confidence_reason": "No document excerpts passed the retrieval threshold.",
-                "compliance_gaps": [],
-            }
+            return self._empty(query)
         answer = generate_answer(query, retrieval["combined_text"])
+        return self._finish(query, retrieval, answer)
 
+    @staticmethod
+    def _empty(query):
+        return {
+            "query": query,
+            "answer": "I found insufficient evidence in the indexed documents to answer this question.",
+            "sources": [],
+            "graph_entities": [],
+            "raw_context": "",
+            "confidence": 0,
+            "confidence_reason": "No document excerpts passed the retrieval threshold.",
+            "compliance_gaps": [],
+        }
+
+    def stream(self, query, history, n_results=5, graph_depth=1):
+        previous = [turn["content"] for turn in history if turn["role"] == "user"]
+        search = query
+        if previous and (len(query.split()) <= 5 or re.search(
+                r"\b(it|that|those|them|its|they|same|earlier|these|this)\b", query, re.I)):
+            search += "\n" + " ".join(q[:240] for q in previous[-2:])
+        retrieval = self.retriever.retrieve(search, n_results=n_results, graph_depth=graph_depth)
+        rows = retrieval["vector_results"]
+        if not rows:
+            yield {"type": "done", **self._empty(query), "citations": []}
+            return
+        citations = [{"number": i, "source": os.path.basename(row["source"]),
+                      "page": row.get("page"), "excerpt": row["text"][:360]}
+                     for i, row in enumerate(rows, 1)]
+        parts = []
+        for piece in stream_answer(query, retrieval["combined_text"], history):
+            parts.append(piece)
+            yield {"type": "delta", "text": piece}
+        answer = "".join(parts).strip()
+        if not answer:
+            raise ValueError("Empty model response")
+        yield {"type": "checking"}
+        result = self._finish(query, retrieval, answer)
+        result.pop("raw_context", None)
+        yield {"type": "done", **result, "citations": citations}
+
+    def _finish(self, query, retrieval, answer):
         # LLM-based grounding check — this is the signal that actually
         # reflects whether THIS answer is well supported, not just whether
         # retrieval found "similar-ish" text.
@@ -68,7 +101,8 @@ class RAGPipeline:
 
 
 if __name__ == "__main__":
-    import sys
+    import re
+import sys
     industry_code = sys.argv[1] if len(sys.argv) > 1 else "IND001"
     pipeline = RAGPipeline(industry_code)
 
