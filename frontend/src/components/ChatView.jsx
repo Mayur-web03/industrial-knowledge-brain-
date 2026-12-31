@@ -208,8 +208,12 @@ export default function ChatView({
     for (const file of files) {
       setUploadStatus({ filename: file.name, status: "uploading" });
       try {
-        await uploadFiles([file]);
-        setUploadStatus({ filename: file.name, status: "success" });
+        const { results: [result] } = await uploadFiles([file]);
+        setUploadStatus({
+          filename: file.name,
+          status: result.status === "error" ? "error" : "success",
+          message: result.message || (result.status === "partial" ? "Searchable, graph incomplete" : "Added to knowledge base"),
+        });
       } catch (err) {
         setUploadStatus({ filename: file.name, status: "error" });
       }
