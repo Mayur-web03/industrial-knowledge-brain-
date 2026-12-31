@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LayoutDashboard, Cog, Boxes, MessagesSquare, Network, Files, TriangleAlert, Sun, Moon, LogOut, Menu, X } from "lucide-react";
+import { Activity, ScanSearch, ShieldCheck, NotebookText, LayoutDashboard, Cog, Boxes, MessagesSquare, Network, Files, TriangleAlert, Sun, Moon, LogOut, Menu, X } from "lucide-react";
 import Truncate from "./Truncate";
 
 export default function Sidebar({
@@ -14,6 +14,10 @@ export default function Sidebar({
     { id: "chat", label: "Copilot", icon: MessagesSquare },
     { id: "graph", label: "Knowledge graph", icon: Network },
     { id: "documents", label: "Documents", icon: Files },
+    { id: "maintenance", label: "Maintenance", icon: Activity },
+    { id: "analysis", label: "Root cause analysis", icon: ScanSearch },
+    { id: "compliance", label: "Compliance center", icon: ShieldCheck },
+    { id: "lessons", label: "Lessons learned", icon: NotebookText },
     { id: "flagged", label: "Equipment alerts", icon: TriangleAlert },
   ];
 
@@ -32,8 +36,9 @@ export default function Sidebar({
 
       <nav className="sidebar-nav">
         {navItems.map((item) => (
+          <div key={item.id}>
+          {item.id === "maintenance" && <small className="ops-label">Operations</small>}
           <button
-            key={item.id}
             className={`nav-item ${view === item.id ? "active" : ""}`}
             onClick={() => { setView(item.id); setOpen(false); }}
           >
@@ -42,7 +47,7 @@ export default function Sidebar({
             {item.id === "flagged" && flagCount > 0 && (
               <span className="nav-badge">{flagCount}</span>
             )}
-          </button>
+          </button></div>
         ))}
       </nav>
 
