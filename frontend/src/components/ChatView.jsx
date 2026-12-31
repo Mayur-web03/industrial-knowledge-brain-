@@ -105,7 +105,7 @@ function ConfidenceBadge({ score }) {
   if (score === undefined || score === null) return null;
   const tier = confidenceTier(score);
   return (
-    <span className={`confidence-badge confidence-${tier}`} title="Retrieval-derived confidence, not a calibrated probability">
+    <span className={`confidence-badge confidence-${tier}`} title="Estimated from retrieval and AI grounding checks. This is not a calibrated probability.">
       {score}% confidence
     </span>
   );
@@ -433,6 +433,13 @@ export default function ChatView({
                 {hasComplianceGaps && <ComplianceGapCard gaps={m.compliance_gaps} />}
                 {isAssistant && m.confidence !== undefined && (
                   <ConfidenceBadge score={m.confidence} />
+                )}
+                {isAssistant && m.confidenceReason && (
+                  <details>
+                    <summary>Why this confidence score?</summary>
+                    <p>{m.confidenceReason}</p>
+                    <small>35% retrieval score and 65% AI grounding check. Verify the cited documents before acting.</small>
+                  </details>
                 )}
                 {uniqueSources.length > 0 && (
                   <div className="sources">
