@@ -11,17 +11,13 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
   const [password, setPassword] = useState("");
   const [industryName, setIndustryName] = useState("");
   const [industryCode, setIndustryCode] = useState("");
-  const [newPassword, setNewPassword] = useState("");
 
   const [error, setError] = useState("");
-  const [successMsg, setSuccessMsg] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   function resetFields() {
     setPassword("");
-    setNewPassword("");
     setError("");
-    setSuccessMsg("");
   }
 
   function switchMode(next) {
@@ -32,24 +28,13 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
-    setSuccessMsg("");
+    if (mode === "signup" && new TextEncoder().encode(password).length > 72) {
+      setError("Password must fit within 72 UTF-8 bytes");
+      return;
+    }
     setSubmitting(true);
 
     try {
-      if (mode === "forgot") {
-        const res = await fetch(`${API_BASE}/auth/forgot-password`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, industry_code: industryCode, new_password: newPassword }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Something went wrong");
-
-        setSuccessMsg("Password reset! You can sign in now.");
-        setTimeout(() => switchMode("login"), 1500);
-        return;
-      }
-
       const endpoint = mode === "signup" ? "/auth/signup" : "/auth/login";
       const body =
         mode === "signup"
@@ -62,7 +47,7 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Something went wrong");
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the form fields and try again");
 
       onAuthSuccess(data);
     } catch (err) {
@@ -72,13 +57,12 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
     }
   }
 
-  const titles = { login: "Sign In", signup: "Create Account", forgot: "Reset Password" };
+  const titles = { login: "Sign In", signup: "Create Account" };
   const subs = {
     login: "Access your industry's knowledge brain",
     signup: "Register your industry to get started",
-    forgot: "Verify your industry code to set a new password",
   };
-  const buttonLabels = { login: "Sign In", signup: "Sign Up", forgot: "Reset Password" };
+  const buttonLabels = { login: "Sign In", signup: "Sign Up" };
 
   return (
     <div className="auth-wrap">
@@ -122,7 +106,6 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
         <p className="sub">{subs[mode]}</p>
 
         {error && <div className="auth-error auth-shake">{error}</div>}
-        {successMsg && <div className="auth-success">{successMsg}</div>}
 
         <form onSubmit={handleSubmit}>
           {mode === "signup" && (
@@ -136,22 +119,12 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
               />
               <input
                 type="text"
-                placeholder="Industry Code (e.g. IND001)"
+                placeholder="New workspace code (e.g. PLANT42)"
                 value={industryCode}
                 onChange={(e) => setIndustryCode(e.target.value)}
                 required
               />
             </div>
-          )}
-
-          {mode === "forgot" && (
-            <input
-              type="text"
-              placeholder="Industry Code (e.g. IND001)"
-              value={industryCode}
-              onChange={(e) => setIndustryCode(e.target.value)}
-              required
-            />
           )}
 
           <input
@@ -162,34 +135,20 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
             required
           />
 
-          {mode === "forgot" ? (
-            <input
-              type="password"
-              placeholder="New Password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-            />
-          ) : (
-            <input
-              type="password"
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          )}
+          <input
+            type="password"
+            autoComplete={mode === "signup" ? "new-password" : "current-password"}
+            minLength={mode === "signup" ? 12 : undefined}
+            placeholder={mode === "signup" ? "Password (12+ characters)" : "Password"}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
 
           <button type="submit" disabled={submitting}>
             {submitting ? "Please wait..." : buttonLabels[mode]}
           </button>
         </form>
-
-        {mode === "login" && (
-          <div className="auth-forgot-link">
-            <a onClick={() => switchMode("forgot")}>Forgot password?</a>
-          </div>
-        )}
 
         <div className="auth-toggle">
           {mode === "signup" && (
@@ -197,9 +156,6 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
           )}
           {mode === "login" && (
             <span>Don't have an account? <a onClick={() => switchMode("signup")}>Sign up</a></span>
-          )}
-          {mode === "forgot" && (
-            <span>Remembered it? <a onClick={() => switchMode("login")}>Back to Sign In</a></span>
           )}
         </div>
       </div>
