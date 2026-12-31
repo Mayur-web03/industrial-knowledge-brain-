@@ -197,3 +197,14 @@ export async function fetchPdf(name, signal) {
   }
   return response.blob();
 }
+
+export async function downloadRecord(name) {
+  const res = await fetch(API_BASE_URL + "/files/" + encodeURIComponent(name), {headers:authHeaders()});
+  handleAuthFailure(res);
+  if (!res.ok) throw new Error("Document unavailable");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
