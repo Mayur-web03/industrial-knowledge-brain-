@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from database import SessionLocal
-from auth.models import User, Industry
+from auth.models import User, Industry, LoginSession
+from auth.limits import limit_auth
 from auth.auth_utils import hash_password, verify_password, create_token, get_current_user
 from pydantic import BaseModel, EmailStr, Field
 from auth.auth_utils import CODE_PATTERN
@@ -34,7 +35,8 @@ def get_db():
 
 
 @router.post("/signup")
-def signup(req: SignupRequest, db: Session = Depends(get_db)):
+def signup(req: SignupRequest, request: Request, db: Session = Depends(get_db)):
+    limit_auth(request, req.email, signup=True)
     if len(req.password.encode()) > 72:
         raise HTTPException(422, "Password exceeds 72 bytes")
     code = req.industry_code.upper()
@@ -51,7 +53,7 @@ def signup(req: SignupRequest, db: Session = Depends(get_db)):
         user = User(email=req.email, hashed_password=hashed, industry_id=industry.id)
         db.add(user)
         db.flush()
-        response = session_response(user, industry)
+        response = session_response(db, user, industry)
         db.commit()
         return response
     except IntegrityError:
@@ -59,8 +61,8 @@ def signup(req: SignupRequest, db: Session = Depends(get_db)):
         raise HTTPException(409, "Email or workspace already registered")
 
 
-def session_response(user, industry):
-    token = create_token(user.id, industry.id, industry.industry_code, user.email)
+def session_response(db, user, industry):
+    token = create_token(db, user.id)
     return {
         "token": token,
         "industry_code": industry.industry_code,
@@ -71,15 +73,26 @@ def session_response(user, industry):
 
 
 @router.post("/login")
-def login(req: LoginRequest, db: Session = Depends(get_db)):
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    limit_auth(request, req.email)
     row = db.query(User, Industry).join(Industry, User.industry_id == Industry.id).filter(
         User.email == req.email
     ).first()
-    if not row or not verify_password(req.password, row[0].hashed_password):
+    if not row:
+        hash_password("missing account")
+    if not row or len(req.password.encode()) > 72 or not verify_password(req.password, row[0].hashed_password):
         raise HTTPException(401, "Invalid email or password")
-    return session_response(*row)
+    response = session_response(db, *row)
+    db.commit()
+    return response
+
+
+@router.post("/logout", status_code=204)
+def logout(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.query(LoginSession).filter_by(id=user["session_id"]).delete()
+    db.commit()
 
 
 @router.get("/me")
 def me(user: dict = Depends(get_current_user)):
-    return user
+    return {key: value for key, value in user.items() if key != "session_id"}
