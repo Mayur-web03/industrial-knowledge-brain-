@@ -17,7 +17,7 @@ export function Evidence({ item, close }) {
   const dialog = useRef(null);
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
-  const pdf = /\.pdf$/i.test(item.source);
+  const pdf = !item.unavailable && /\.pdf$/i.test(item.source);
 
   useEffect(() => {
     const element = dialog.current;
@@ -46,8 +46,9 @@ export function Evidence({ item, close }) {
       {url && <a href={url} target="_blank" rel="noopener noreferrer" title="Open PDF in new tab"><ExternalLink size={18}/></a>}
       <button onClick={close} aria-label="Close document"><X size={20}/></button>
     </header>
+    {item.unavailable && <p role="alert">This source changed or was removed. Only the original excerpt is shown.</p>}
     {item.excerpt && <blockquote>{item.excerpt}</blockquote>}
     {pdf && (url ? <Suspense fallback={<p>Opening page…</p>}><PdfPage url={url} initialPage={item.page}/></Suspense> : <p role="status">{error || "Loading document…"}</p>)}
-    {!pdf && !item.excerpt && <p>Open this file in Documents to read it.</p>}
+    {!pdf && !item.unavailable && !item.excerpt && <p>Open this file in Documents to read it.</p>}
   </dialog>;
 }
