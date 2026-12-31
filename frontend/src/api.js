@@ -219,3 +219,32 @@ export async function reindexDocument(name) {
   }
   return response.json();
 }
+
+async function operationsRequest(path, payload, signal) {
+  const response = await fetch(API_BASE_URL + "/operations" + path, {
+    method: payload ? "POST" : "GET", signal,
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  handleAuthFailure(response);
+  if (response.status === 429) throw new Error("Retry in " + response.headers.get("Retry-After") + " seconds.");
+  if (!response.ok) {
+    const { detail } = await response.json().catch(() => ({}));
+    const message = Array.isArray(detail) ? detail[0]?.msg : detail;
+    throw new Error(message || "Could not access operations records.");
+  }
+  return response;
+}
+
+export async function fetchJournal() {
+  return (await (await operationsRequest("")).json()).entries;
+}
+
+export async function saveRecord(record) {
+  return (await operationsRequest("", record)).json();
+}
+
+export async function analyzeIncident(asset, symptom, signal, update) {
+  const response = await operationsRequest("/analysis", { asset, symptom }, signal);
+  return readAnswer(response.body, update);
+}
