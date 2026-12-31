@@ -1,3 +1,4 @@
+import { sourceAvailable } from "../operations";
 import { useState } from "react";
 import { BookOpen, FileText, Plus } from "lucide-react";
 import { Evidence, citedText } from "./Evidence";
@@ -7,6 +8,7 @@ export default function Lessons({data,entries,focus,save,busy,go,preview}) {
   const [filter,setFilter] = useState("");
   const [open,setOpen] = useState(!!focus?.analysis);
   const [pdf,setPdf] = useState(null);
+  const show = item => setPdf({...item, unavailable: !sourceAvailable(item,data.docs)});
   const [selected,setSelected] = useState(focus?.lesson);
   const [linked,setLinked] = useState(focus?.analysis);
   const draft = entries.find(r => r.kind === "analysis" && r.id === linked);
@@ -43,9 +45,9 @@ export default function Lessons({data,entries,focus,save,busy,go,preview}) {
         <button className="nx-action" disabled={busy}><BookOpen size={16}/> Save reviewed lesson</button>
       </form>
       <section className="nx-panel"><h3>{draft ? "AI draft for review" : "Review guidance"}</h3>
-        {draft ? <div className="ops-answer">{citedText(draft.answer,draft.citations,setPdf)}</div> :
+        {draft ? <div className="ops-answer">{citedText(draft.answer,draft.citations,show)}</div> :
           <p>Record what was observed separately from the action taken. Include the outcome, dates and any unresolved questions.</p>}
-        {draft?.citations.map(c => <button className="nx-row" key={c.number} onClick={() => setPdf(c)}><FileText size={15}/><strong>{c.source}</strong></button>)}
+        {draft?.citations.map(c => <button className="nx-row" key={c.number} onClick={() => show(c)}><FileText size={15}/><strong>{c.source}</strong></button>)}
       </section>
     </div>}
     {!data.docs.length && <button className="nx-link" onClick={() => go("documents")}>Upload supporting records</button>}
