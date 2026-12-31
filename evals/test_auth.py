@@ -84,6 +84,47 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(failed.json()["type"], "error")
             self.assertNotIn("private detail", failed.text)
 
+    def test_document_lifecycle(self):
+        import tempfile
+        from unittest.mock import Mock
+        import app
+        extract = Mock()
+        extract.extract_entities.return_value = {"equipment": ["P1"], "procedures": ["SP1"]}
+        store = Mock()
+        user = {"industry_code": "WORK01", "user_id": 808}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            app, "BASE_DIR", str(Path(tmp) / "backend")
+        ), patch.dict(app.app.dependency_overrides, {app.get_current_user: lambda: user}), patch.object(
+            app, "get_vector_store_for_industry", return_value=store
+        ), patch.dict(sys.modules, {"ingestion.entity_extractor": extract}):
+            (Path(tmp) / "backend").mkdir()
+
+            def upload(name, content):
+                response = self.client.post("/upload", files={"files": (name, content)})
+                self.assertEqual(response.status_code, 200)
+                return response.json()["results"][0]["status"]
+
+            self.assertEqual(upload("report.txt", b"Maintenance report"), "indexed")
+            self.assertEqual(upload("copy.txt", b"Maintenance report"), "duplicate")
+            store.add_documents.assert_called_once()
+            records = self.client.get("/documents").json()["documents"]
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["category"], "Maintenance")
+            self.assertNotIn("digest", records[0])
+            self.assertEqual(len(self.client.get("/graph").json()["nodes"]), 3)
+            user["industry_code"] = "WORK02"
+            self.assertEqual(self.client.get("/documents").json()["documents"], [])
+            user["industry_code"] = "WORK01"
+            extract.extract_entities.side_effect = ValueError("offline")
+            self.assertEqual(upload("report.txt", b"Inspection report"), "partial")
+            self.assertEqual(self.client.get("/graph").json()["nodes"], [])
+            extract.extract_entities.side_effect = None
+            self.assertEqual(upload("report.txt", b"Inspection report"), "indexed")
+            self.assertEqual(self.client.delete("/documents/report.txt").status_code, 200)
+            self.assertEqual(self.client.get("/documents").json()["documents"], [])
+            self.assertEqual(self.client.get("/graph").json()["nodes"], [])
+            store.delete_document.assert_called_once_with("report.txt")
+
     def test_reserved_workspace(self):
         payload = dict(self.signup, industry_code="IND0001")
         self.assertEqual(self.client.post("/auth/signup", json=payload).status_code, 409)
