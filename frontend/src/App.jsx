@@ -18,6 +18,7 @@ import FlaggedView from "./components/FlaggedView";
 import AuthGate from "./components/AuthGate";
 import Home from "./components/Home";
 
+const WORKSPACE_VIEWS = ["overview","documents","assets","maintenance","analysis","compliance","lessons"];
 const FLAGS_DISMISSED_KEY = "ikb-flags-dismissed-ids";
 
 function flagKey(f) {
@@ -117,7 +118,7 @@ function MainApp({ token, industryName, onLogout }) {
       .then(() => setBackendOnline(true))
       .catch(() => setBackendOnline(false));
 
-    if (["overview","assets","documents"].includes(view)) return;
+    if (WORKSPACE_VIEWS.includes(view)) return;
     fetchFlags()
       .then(updateFlagsSafely)
       .catch((err) => {
@@ -279,7 +280,7 @@ function MainApp({ token, industryName, onLogout }) {
             sessionTitle={activeSession?.title}
           />
         )}
-        {["overview","documents","assets"].includes(view) &&
+        {WORKSPACE_VIEWS.includes(view) &&
           <Workspace key={view} view={view} focus={focus} go={setView} updateFlags={updateFlagsSafely} industryName={industryName}/>}
         {view === "graph" && <GraphView focus={focus} go={setView} />}
         {view === "flagged" && <FlaggedView flags={flags} />}
