@@ -148,6 +148,7 @@ function MainApp({ token, industryName, onLogout }) {
           text: data.answer,
           sources: data.sources,
           confidence: data.confidence,
+          confidenceReason: data.confidence_reason,
           compliance_gaps: data.compliance_gaps,
         });
         setBackendOnline(true);
