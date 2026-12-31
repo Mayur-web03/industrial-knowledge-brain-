@@ -27,21 +27,28 @@ jobs:
       - run: python -m unittest discover -s evals -v
       - name: Verify PDF evidence and lexical baseline
         run: |
-          python evals/run.py > scores.json
+          python evals/run.py > baseline.json
+          python evals/run.py --rerank > scores.json
           cat scores.json
           python - <<'PY'
           import json
           with open("scores.json") as report:
               data = json.load(report)
           scores = data["summary"]
-          if len(data["cases"]) < 8 or scores["recall@3"] < 0.9375 or scores["mrr@3"] < 0.79:
+          with open("baseline.json") as baseline:
+              original = json.load(baseline)["summary"]
+          if (len(data["cases"]) < 27 or scores["recall@3"] < 0.96 or scores["mrr@3"] < 0.92
+                  or scores["hit@1"] < max(original["hit@1"], 0.88)
+                  or scores["complete_evidence@3"] < 0.96):
               raise SystemExit("Sample retrieval baseline regressed")
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: offline-rag-scores
-          path: scores.json
+          path: |
+            scores.json
+            baseline.json
           retention-days: 14
 
   frontend:
@@ -71,10 +78,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install redis==5.2.1
-      - name: Verify flags against Redis
+      - run: python -m pip install redis==5.2.1 fastapi==0.139.0
+      - name: Verify flags and request limits against Redis
         env:
           TEST_REDIS_URL: redis://127.0.0.1:6379/15
-        run: python -m unittest discover -s evals -p test_flag_cache.py -v
+        run: |
+          python -m unittest discover -s evals -p test_flag_cache.py -v
+          python -m unittest discover -s evals -p test_limits.py -v
       - if: always()
         run: docker compose down
