@@ -5,7 +5,10 @@ from dotenv import load_dotenv
 load_dotenv()
 from passlib.context import CryptContext
 from jose import jwt, JWTError
-from datetime import datetime, timedelta
+import secrets
+import time
+from database import SessionLocal
+from auth.models import LoginSession, User, Industry
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
@@ -26,28 +29,33 @@ def verify_password(plain: str, hashed: str) -> bool:
     return pwd_context.verify(plain, hashed)
 
 
-def create_token(user_id: int, industry_id: int, industry_code: str, email: str) -> str:
-    payload = {
-        "sub": str(user_id),
-        "industry_id": industry_id,
-        "industry_code": industry_code,
-        "email": email,
-        "exp": datetime.utcnow() + timedelta(days=7),
-    }
+def create_token(db, user_id):
+    now = int(time.time())
+    expires = now + 8 * 3600
+    sid = secrets.token_hex(24)
+    db.query(LoginSession).filter(LoginSession.expires <= now).delete(synchronize_session=False)
+    db.add(LoginSession(id=sid, user_id=user_id, expires=expires))
+    payload = {"sub": str(user_id), "jti": sid, "iat": now, "exp": expires,
+               "iss": "industrial-nexus", "aud": "nexus-api"}
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
 def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
-    token = credentials.credentials
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"require_exp": True})
-        if not re.fullmatch(CODE_PATTERN, payload["industry_code"]):
-            raise ValueError("Invalid workspace")
-        return {
-            "user_id": int(payload["sub"]),
-            "industry_id": payload["industry_id"],
-            "industry_code": payload["industry_code"],
-            "email": payload["email"],
-        }
+        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM],
+                             issuer="industrial-nexus", audience="nexus-api",
+                             options={"require_exp": True, "require_aud": True,
+                                      "require_sub": True, "require_jti": True})
+        with SessionLocal() as db:
+            row = (db.query(User, Industry)
+                   .join(Industry, User.industry_id == Industry.id)
+                   .join(LoginSession, LoginSession.user_id == User.id)
+                   .filter(LoginSession.id == payload["jti"], User.id == int(payload["sub"]),
+                           LoginSession.expires > int(time.time())).first())
+            if not row or not re.fullmatch(CODE_PATTERN, row[1].industry_code):
+                raise ValueError("Invalid session")
+            return {"user_id": row[0].id, "email": row[0].email,
+                    "industry_id": row[1].id, "industry_code": row[1].industry_code,
+                    "session_id": payload["jti"]}
     except (JWTError, KeyError, ValueError, TypeError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
