@@ -47,7 +47,13 @@ export const checks = {
 };
 
 export function controls(assets, entries) {
-  return assets.flatMap(asset => Object.keys(checks).map(check => {
+  const register = new Map(assets.map(a => [a.id,a]));
+  for (const entry of entries) {
+    if (entry.kind === "review" && !register.has(entry.asset)) {
+      register.set(entry.asset,{id:entry.asset,archived:true,files:[],procedures:[]});
+    }
+  }
+  return [...register.values()].flatMap(asset => Object.keys(checks).map(check => {
     const files = asset.files;
     const found = {
       procedure:asset.procedures.length > 0,
@@ -56,11 +62,11 @@ export function controls(assets, entries) {
     }[check];
     const log = entries.filter(r => r.kind === "review" && r.asset === asset.id && r.check === check);
     const review = log[0];
-    const stale = review?.source && !files.some(f =>
+    const stale = !!review?.source && !files.some(f =>
       f.filename === review.source && f.upload_date === review.source_date);
     return {asset,check,found,log,review,stale,overdue:!!review &&
       (review.state !== "reviewed" || !!stale) && review.due < today()};
-  }));
+  }).filter(row => !asset.archived || row.review));
 }
 
 export function relatedLessons(entries, asset, text) {
@@ -69,4 +75,10 @@ export function relatedLessons(entries, asset, text) {
     const content = [r.title,r.finding,r.action].join(" ").toLowerCase();
     return {row:r, score:(r.asset === asset ? 5 : 0) + [...words].filter(w => content.includes(w)).length};
   }).filter(m => m.score > 0).sort((a,b) => b.score - a.score).slice(0,3).map(m => m.row);
+}
+
+
+export function sourceAvailable(item, docs) {
+  return item.source_date == null || docs.some(d =>
+    d.filename === item.source && d.upload_date === item.source_date);
 }
