@@ -9,9 +9,11 @@ class VectorStoreManager:
 
         if persist_directory is None:
             base_dir = os.path.dirname(os.path.abspath(__file__))
-            persist_directory = os.path.join(
-                base_dir, "..", "..", "data", "processed", industry_code, "chroma_db"
-            )
+            root = os.getenv("NEXUS_VECTOR_ROOT")
+            if root and not os.path.isabs(root):
+                raise ValueError("NEXUS_VECTOR_ROOT must be an absolute directory")
+            root = root or os.path.join(base_dir, "..", "..", "data", "processed")
+            persist_directory = os.path.join(root, industry_code, "chroma_db")
 
         os.makedirs(persist_directory, exist_ok=True)
         self.client = chromadb.PersistentClient(path=persist_directory)

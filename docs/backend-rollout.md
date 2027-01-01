@@ -1,5 +1,55 @@
 # Backend rollout
 
+## Neon PostgreSQL
+
+Install backend/requirements.txt and set DATABASE_URL in the backend secret manager
+to the pooled PostgreSQL URL from Neon. Keep the entire query string, including
+sslmode and channel_binding. For local development use backend/.env. Never put
+the URL in Vite. An absent DATABASE_URL selects local SQLite, so verify the
+secret is set on every deployed worker before accepting traffic.
+
+Start one API instance first to create missing tables. The role needs schema
+creation privileges for this step. Restart and verify a test workspace can
+still log in. Existing SQLite rows need a separate export and import before
+cutover. Check row counts and reset PostgreSQL ID sequences after importing.
+
+With PostgreSQL, startup enables the vector extension and creates nexus_documents
+and nexus_chunks. If the runtime role lacks extension privileges, an administrator
+can run `CREATE EXTENSION IF NOT EXISTS vector;` on the target database first.
+Each document stores its metadata and graph entities as JSONB. NetworkX reconstructs
+the graph from those entities. Exact cosine search uses 384-dimensional MiniLM
+embeddings in pgvector. First use downloads the ONNX model. Verify memory and
+startup latency on the selected Render instance.
+
+There is no automatic import of old Chroma files. For existing private bucket
+objects with the same workspace ID and code, call the authenticated
+`POST /documents/{filename}/reindex` for each known name. Otherwise re-upload
+originals through the workspace UI. Check the catalog, graph and a question
+before and after a restart. A partial status means entity extraction needs a retry.
+
+CI runs the auth tests against an empty PostgreSQL service. Only set
+TEST_POSTGRES_URL for disposable databases because the tests write records.
+
+## Optional private document mirror
+
+Set NEON_STORAGE_BUCKET to the private bucket name (nexus-documents) and
+configure AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ACCESS_KEY_ID and
+AWS_SECRET_ACCESS_KEY from the same Neon branch in backend secrets.
+Use a dedicated storage credential. Leave NEON_STORAGE_BUCKET unset to
+disable mirroring. New uploads and deletions mirror original files only.
+Enable this mirror on ephemeral hosts to retain originals for downloads and rebuilds.
+Older files require backfill. A failed batch or indexing failure may leave
+remote copies, so reconcile the bucket after failures before retrying.
+
+Download, reindex and delete recover missing local files by exact name from
+the authenticated industry's prefix. On Linux the volume must support hard
+links. PostgreSQL catalog reads work without a local copy.
+
+Only for SQLite mode, mount persistent storage at the repository data directory for files, graph
+and indexes. For a separate Chroma volume set NEXUS_VECTOR_ROOT to its
+absolute mount path. Stop writes and copy each existing processed/<code>/chroma_db
+to <mount>/<code>/chroma_db before switching. Use a single writer.
+
 Before deploying this branch, back up the current database and workspace files. Free Render storage is ephemeral. Move account data to persistent storage before using it for production. Changing hosts alone does not migrate accounts, uploads or vector indexes.
 
 Set JWT_SECRET in the backend secret manager to an independently generated random value of at least 32 characters. Generate one with Python secrets.token_urlsafe(48) in a private environment. Never set it in Vite. Startup fails without it. Rotation signs out existing users.
