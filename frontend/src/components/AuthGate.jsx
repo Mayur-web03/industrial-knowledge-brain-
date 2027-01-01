@@ -1,11 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "../styles/auth.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
 const videoSrc = "/hero-video.mp4"; 
 
 export default function AuthGate({ onAuthSuccess, onBack }) {
-  const [mode, setMode] = useState("login");
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const [token, setToken] = useState(() => params.get("invite") || params.get("reset"));
+  const [mode, setMode] = useState(() => params.get("invite") ? "invite" : token ? "reset" : "login");
+  const [confirmation, setConfirmation] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (token) window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [token]);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,10 +24,14 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
 
   function resetFields() {
     setPassword("");
+    setConfirmation("");
+    setToken(null);
+    setNotice("");
     setError("");
   }
 
   function switchMode(next) {
+    if (submitting) return;
     setMode(next);
     resetFields();
   }
@@ -28,18 +39,27 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
-    if (mode === "signup" && new TextEncoder().encode(password).length > 72) {
+    setNotice("");
+    if ((mode === "reset" || mode === "invite") && password !== confirmation) {
+      setError("Passwords do not match");
+      return;
+    }
+    if (["signup", "reset", "invite"].includes(mode) && new TextEncoder().encode(password).length > 72) {
       setError("Password must fit within 72 UTF-8 bytes");
       return;
     }
     setSubmitting(true);
 
     try {
-      const endpoint = mode === "signup" ? "/auth/signup" : "/auth/login";
-      const body =
-        mode === "signup"
-          ? { email, password, industry_name: industryName, industry_code: industryCode }
-          : { email, password };
+      const endpoint = { signup: "/auth/signup", login: "/auth/login",
+        invite: "/auth/invitations/accept", forgot: "/auth/forgot-password", reset: "/auth/reset-password" }[mode];
+      const body = {
+        signup: { email, password, industry_name: industryName, industry_code: industryCode },
+        login: { email, password },
+        invite: { token, email, password },
+        forgot: { email },
+        reset: { token, password },
+      }[mode];
 
       const res = await fetch(API_BASE + endpoint, {
         method: "POST",
@@ -49,6 +69,12 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
       const data = await res.json();
       if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the form fields and try again");
 
+      if (["forgot", "reset", "invite"].includes(mode)) {
+        resetFields();
+        setMode("login");
+        setNotice(data.message);
+        return;
+      }
       onAuthSuccess(data);
     } catch (err) {
       setError(err.message);
@@ -57,12 +83,15 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
     }
   }
 
-  const titles = { login: "Sign In", signup: "Create Account" };
+  const titles = { invite: "Join workspace", login: "Sign In", signup: "Create Account", forgot: "Forgot password?", reset: "Reset password" };
   const subs = {
+    invite: "Enter the email that received the invitation and choose a new password.",
+    forgot: "Enter your account email to request a reset link.",
+    reset: "Choose a new password. All devices will be signed out.",
     login: "Access your industry's knowledge brain",
     signup: "Register your industry to get started",
   };
-  const buttonLabels = { login: "Sign In", signup: "Sign Up" };
+  const buttonLabels = { invite: "Accept invitation", login: "Sign In", signup: "Sign Up", forgot: "Send reset link", reset: "Change password" };
 
   return (
     <div className="auth-wrap">
@@ -105,6 +134,7 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
         <h2 key={titles[mode]} className="auth-title-animate">{titles[mode]}</h2>
         <p className="sub">{subs[mode]}</p>
 
+        {notice && <p role="status" className="sub">{notice}</p>}
         {error && <div className="auth-error auth-shake">{error}</div>}
 
         <form onSubmit={handleSubmit}>
@@ -127,29 +157,42 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
             </div>
           )}
 
-          <input
+          {mode !== "reset" && <input
             type="email"
             placeholder="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-          />
+          />}
 
-          <input
+          {mode !== "forgot" && <input
             type="password"
-            autoComplete={mode === "signup" ? "new-password" : "current-password"}
-            minLength={mode === "signup" ? 12 : undefined}
-            placeholder={mode === "signup" ? "Password (12+ characters)" : "Password"}
+            autoComplete={mode !== "login" ? "new-password" : "current-password"}
+            minLength={mode !== "login" ? 12 : undefined}
+            placeholder={mode !== "login" ? "Password (12+ characters)" : "Password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-          />
+          />}
+          {(mode === "reset" || mode === "invite") && <input type="password" autoComplete="new-password"
+            placeholder="Confirm new password" value={confirmation}
+            onChange={(e) => setConfirmation(e.target.value)} required />}
 
           <button type="submit" disabled={submitting}>
             {submitting ? "Please wait..." : buttonLabels[mode]}
           </button>
         </form>
 
+        {mode !== "signup" && (
+          <div className="auth-forgot-link">
+            <button type="button" disabled={submitting}
+              onClick={() => switchMode(mode === "login" ? "forgot" : "login")}>
+              {mode === "login" ? "Forgot password?" : "Back to sign in"}
+            </button>
+            {mode === "reset" && <button type="button" disabled={submitting}
+              onClick={() => switchMode("forgot")}>Request a new link</button>}
+          </div>
+        )}
         <div className="auth-toggle">
           {mode === "signup" && (
             <span>Already have an account? <a onClick={() => switchMode("login")}>Sign In</a></span>

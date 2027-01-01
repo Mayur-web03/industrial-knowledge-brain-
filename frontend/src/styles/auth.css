@@ -221,3 +221,15 @@
 
 .auth-forgot-link a { color: #34C3D9; cursor: pointer; text-decoration: none; }
 .auth-forgot-link a:hover { text-decoration: underline; }
+.auth-card .auth-forgot-link button {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  color: #34c3d9;
+  cursor: pointer;
+  padding: 6px;
+  margin: 0;
+  width: auto;
+  font: inherit;
+}
+.auth-card .auth-forgot-link button:hover { text-decoration: underline; }

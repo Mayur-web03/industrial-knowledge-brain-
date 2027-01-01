@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from database import SessionLocal
 from auth.models import User, Industry, LoginSession
 from auth.limits import limit_auth
+from auth import recovery, invitations
 from auth.auth_utils import hash_password, verify_password, create_token, get_current_user
 from pydantic import BaseModel, EmailStr, Field
 from auth.auth_utils import CODE_PATTERN
@@ -12,6 +13,8 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parents[2] / "data"
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+router.include_router(recovery.router)
+router.include_router(invitations.router)
 
 
 class SignupRequest(BaseModel):
@@ -50,7 +53,7 @@ def signup(req: SignupRequest, request: Request, db: Session = Depends(get_db)):
     try:
         db.add(industry)
         db.flush()
-        user = User(email=req.email, hashed_password=hashed, industry_id=industry.id)
+        user = User(email=req.email, hashed_password=hashed, industry_id=industry.id, role="owner")
         db.add(user)
         db.flush()
         response = session_response(db, user, industry)
@@ -77,7 +80,7 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     limit_auth(request, req.email)
     row = db.query(User, Industry).join(Industry, User.industry_id == Industry.id).filter(
         User.email == req.email
-    ).first()
+    ).with_for_update(of=User).first()
     if not row:
         hash_password("missing account")
     if not row or len(req.password.encode()) > 72 or not verify_password(req.password, row[0].hashed_password):

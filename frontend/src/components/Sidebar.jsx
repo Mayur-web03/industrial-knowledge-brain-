@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Activity, ScanSearch, ShieldCheck, NotebookText, LayoutDashboard, Cog, Boxes, MessagesSquare, Network, Files, TriangleAlert, Sun, Moon, LogOut, Menu, X } from "lucide-react";
+import Invitations from "./Invitations";
 import Truncate from "./Truncate";
 
 export default function Sidebar({
@@ -85,6 +86,7 @@ export default function Sidebar({
       )}
 
       <div className="sidebar-bottom">
+        <Invitations industryName={industryName} />
         <button className="theme-toggle" onClick={toggleTheme}>
           {theme === "light" ? <Moon size={16}/> : <Sun size={16}/>}
           <span>{theme === "light" ? "Dark mode" : "Light mode"}</span>

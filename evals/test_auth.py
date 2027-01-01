@@ -203,9 +203,120 @@ class AuthTests(unittest.TestCase):
     def test_private_upload_and_disabled_routes(self):
         response = self.client.post("/upload", files={"files": ("note.txt", b"test")})
         self.assertIn(response.status_code, (401, 403))
-        for route in ("/auth/forgot-password", "/gmail/sync"):
-            self.assertEqual(self.client.post(route).status_code, 404)
+        self.assertEqual(self.client.post("/gmail/sync").status_code, 404)
 
     def test_lightweight_startup(self):
         for name in ("chromadb", "torch", "chatbot.llm_client"):
             self.assertNotIn(name, sys.modules)
+
+    def test_verified_recovery(self):
+        from auth import limits, recovery
+        from auth.models import PasswordReset
+        self.enterContext(patch.object(limits, "_counts", {}))
+        self.enterContext(patch.dict(os.environ, RECOVERY_ORIGIN="https://app.example.org",
+                                    RESEND_API_KEY="test", RECOVERY_FROM="team@example.org"))
+        mail = self.enterContext(patch.object(recovery.httpx, "post"))
+        account = dict(self.signup, email="recover@example.org", industry_code="RECOVER")
+        session = self.client.post("/auth/signup", json=account).json()["token"]
+        headers = {"Authorization": "Bearer " + session}
+        forgot = "/auth/forgot-password"
+        unknown = self.client.post(forgot, json={"email": "unknown@example.org"})
+        mail.assert_not_called()
+        email = {"email": account["email"]}
+
+        def request_link():
+            response = self.client.post(forgot, json=email)
+            self.assertEqual(response.status_code, 202)
+            self.assertEqual(response.json(), unknown.json())
+            message = mail.call_args.kwargs["json"]
+            self.assertEqual(message["to"], [account["email"]])
+            return message["text"].split("https://app.example.org/auth#reset=")[1].split()[0]
+
+        password = secrets.token_urlsafe(18)
+
+        def change(token, value=password):
+            return self.client.post("/auth/reset-password", json={"token": token, "password": value}).status_code
+
+        first = request_link()
+        with recovery.SessionLocal() as db:
+            row = db.query(PasswordReset).filter_by(digest=recovery.digest(first)).one()
+            row.expires = 1
+            db.commit()
+        self.assertEqual(change(first), 400)
+        latest = request_link()
+        with patch.object(limits, "_counts", {}):
+            for _ in range(2):
+                limits.limit("recovery-account", account["email"], 2)
+            self.assertEqual(self.client.post(forgot, json=email).status_code, 429)
+        self.assertEqual(change(first), 400)
+        self.assertEqual(change(latest, "short"), 422)
+        self.assertEqual(change(latest, chr(30028) * 25), 422)
+        self.assertEqual(self.client.get("/auth/me", headers=headers).status_code, 200)
+        self.assertEqual(change(latest), 200)
+        self.assertEqual(change(latest), 400)
+        self.assertEqual(self.client.get("/auth/me", headers=headers).status_code, 401)
+        for value, status in [(account["password"], 401), (password, 200)]:
+            result = self.client.post("/auth/login", json=dict(email, password=value))
+            self.assertEqual(result.status_code, status)
+        self.assertEqual(mail.call_count, 3)
+        with patch.dict(os.environ, RESEND_API_KEY=""):
+            self.assertEqual(self.client.post(forgot, json={"email": "other@example.org"}).status_code, 503)
+
+    def test_workspace_invitations(self):
+        from auth import limits, invitations
+        from auth.models import Invitation
+        self.enterContext(patch.object(limits, "_counts", {}))
+        self.enterContext(patch.dict(os.environ, RECOVERY_ORIGIN="https://app.example.org",
+                                    RESEND_API_KEY="test", RECOVERY_FROM="onboarding@resend.dev"))
+        mail = self.enterContext(patch.object(invitations, "send_email", return_value=True))
+        path = "/auth/invitations"
+
+        def headers(route, payload):
+            token = self.client.post(route, json=payload).json()["token"]
+            return {"Authorization": "Bearer " + token}
+
+        owner = headers("/auth/signup", dict(self.signup, email="boss@example.org", industry_code="BOSS"))
+        other = headers("/auth/signup", dict(self.signup, email="other@example.org", industry_code="OTHER"))
+        target = {"email": "member@example.org"}
+
+        def issue(address):
+            res = self.client.post(path, headers=owner, json=address)
+            self.assertEqual(res.status_code, 200, res.text)
+            token = mail.call_args.args[2].split("/auth#invite=")[1].split()[0]
+            self.assertNotIn(token, res.text)
+            return token
+
+        def accept(token, address=target):
+            return self.client.post(path + "/accept", json=dict(address, token=token,
+                password=self.creds["password"], role="owner", industry_id=999)).status_code
+
+        first = issue(target)
+        self.assertEqual(self.client.get(path, headers=other).json()["pending"], [])
+        self.client.post(path + "/revoke", headers=other, json=target)
+        listing = self.client.get(path, headers=owner).json()
+        self.assertTrue(listing["sandbox"])
+        self.assertEqual(listing["pending"][0]["email"], target["email"])
+        latest = issue(target)
+        self.assertEqual(accept(first), 400)
+        self.assertEqual(accept(latest, {"email": "wrong@example.org"}), 400)
+        self.assertEqual(accept(latest), 200)
+        self.assertEqual(accept(latest), 400)
+        member = headers("/auth/login", dict(target, password=self.creds["password"]))
+        me = self.client.get("/auth/me", headers=member).json()
+        self.assertEqual((me["industry_code"], me["role"]), ("BOSS", "member"))
+        self.assertEqual(self.client.post(path, headers=member, json=target).status_code, 403)
+        self.assertEqual(self.client.get(path, headers=member).status_code, 403)
+        self.assertEqual(self.client.post(path + "/revoke", headers=member, json=target).status_code, 403)
+        second = {"email": "second-invite@example.org"}
+        revoked = issue(second)
+        self.client.post(path + "/revoke", headers=owner, json=second)
+        self.assertEqual(accept(revoked, second), 400)
+        expired = issue(second)
+        with invitations.SessionLocal() as db:
+            db.query(Invitation).filter_by(email=second["email"]).update({"expires": 1})
+            db.commit()
+        self.assertEqual(accept(expired, second), 400)
+        mail.return_value = False
+        res = self.client.post(path, headers=owner, json={"email": "fail@example.org"})
+        self.assertEqual(res.status_code, 502)
+        self.assertEqual(self.client.get(path, headers=owner).json()["pending"], [])

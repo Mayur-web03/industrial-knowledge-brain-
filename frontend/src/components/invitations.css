@@ -1,0 +1,13 @@
+dialog.invites { margin:auto; width:min(480px,94vw); max-height:85dvh; padding:24px; border:1px solid #364558; border-radius:18px; background:#101c2a; color:#eef6ff; text-align:left; }
+.invites::backdrop { background:#030c19aa; }
+.invites h2 { font-size:21px; }
+.invites p, .invites small { display:block; color:#b6c6da; font-size:14px; line-height:1.5; margin:10px 0; }
+.invites .invite-warning { color:#ffcd87; }
+.invites form, .invite-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:16px; }
+.invites input, .invite-row div { flex:1 1 145px; min-width:0; overflow-wrap:anywhere; }
+.invites input { border:1px solid #52647b; background:#091421; color:white; border-radius:8px; padding:11px; }
+.invites button { padding:9px; border:0; border-radius:8px; background:#24374b; color:#eef6ff; cursor:pointer; }
+.invites button:disabled { opacity:.55; }
+.invites form button { background:#54d8da; color:#101c2a; font-weight:600; }
+.invites .invite-close { float:right; }
+.invite-row { border-top:1px solid #364558; padding-top:12px; font-size:14px; }

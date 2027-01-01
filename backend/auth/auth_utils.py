@@ -56,6 +56,6 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
                 raise ValueError("Invalid session")
             return {"user_id": row[0].id, "email": row[0].email,
                     "industry_id": row[1].id, "industry_code": row[1].industry_code,
-                    "session_id": payload["jti"]}
+                    "role": row[0].role, "session_id": payload["jti"]}
     except (JWTError, KeyError, ValueError, TypeError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")

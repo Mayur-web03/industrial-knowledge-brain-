@@ -20,3 +20,19 @@ class LoginSession(Base):
     id = Column(String(64), primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     expires = Column(Integer, nullable=False, index=True)
+
+
+class PasswordReset(Base):
+    __tablename__ = "password_resets"
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+    digest = Column(String(64), nullable=False, unique=True)
+    expires = Column(Integer, nullable=False)
+
+
+class Invitation(Base):
+    __tablename__ = "workspace_invitations"
+    industry_id = Column(Integer, ForeignKey("industries.id"), primary_key=True)
+    email = Column(String, primary_key=True)
+    digest = Column(String(64), unique=True, nullable=False)
+    expires = Column(Integer, nullable=False)
+    invited_by = Column(Integer, ForeignKey("users.id"), nullable=False)

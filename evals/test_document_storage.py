@@ -51,3 +51,28 @@ class MirrorTests(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 self.restore(self.user, path.name, path)
             self.assertFalse(path.exists())
+
+    def test_backfill(self):
+        from backfill_storage import backfill_one
+        from catalog import fingerprint
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            record = dict(filename="log.txt", digest=fingerprint(b"log"))
+            args = self.client, "bucket", self.user, root, record
+            self.assertEqual(backfill_one(*args, apply=True), "present")
+            error = Exception()
+            error.response = {"Error": {"Code": "403"}}
+            self.client.head_object.side_effect = error
+            with self.assertRaises(Exception):
+                backfill_one(*args, apply=True)
+            error.response["Error"]["Code"] = "404"
+            self.assertEqual(backfill_one(*args, apply=True), "missing or unsafe source")
+            path = root / "log.txt"
+            path.write_bytes(b"bad")
+            self.assertEqual(backfill_one(*args, apply=True), "size or checksum failure")
+            path.write_bytes(b"log")
+            self.assertEqual(backfill_one(*args), "would upload")
+            self.client.put_object.assert_not_called()
+            self.assertEqual(backfill_one(*args, apply=True), "uploaded")
+            self.client.put_object.assert_called_once_with(
+                Bucket="bucket", Key="industries/72/PLANT/log.txt", Body=b"log", IfNoneMatch="*")
