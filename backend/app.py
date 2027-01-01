@@ -15,6 +15,8 @@ from auth.limits import limit
 
 
 from database import Base, engine
+import pg_index
+from document_storage import mirror_document, restore_missing
 from operations import operations_router
 from catalog import describe, enrich, fingerprint
 from auth.auth_routes import router as auth_router
@@ -25,6 +27,7 @@ from knowledge_graph.graph_queries import get_flagged_equipment, get_cascading_r
 from knowledge_graph.flag_cache import cached_flags
 
 Base.metadata.create_all(bind=engine)
+pg_index.initialize()
 
 app = FastAPI(title="Industrial Nexus API")
 
@@ -57,6 +60,8 @@ _vector_store_cache: dict[str, VectorStoreManager] = {}
 
 def get_pipeline_for_industry(industry_code: str) -> RAGPipeline:
     from chatbot.rag_pipeline import RAGPipeline
+    if pg_index.enabled():
+        return RAGPipeline(industry_code)
     if industry_code not in _pipeline_cache:
         _pipeline_cache[industry_code] = RAGPipeline(industry_code)
     return _pipeline_cache[industry_code]
@@ -130,6 +135,8 @@ def _bootstrap_metadata_from_raw_docs(industry_code: str, records: list[dict]) -
 
 
 def _load_metadata(industry_code: str) -> list[dict]:
+    if pg_index.enabled():
+        return pg_index.PostgresIndex(industry_code).records()
     metadata_path = get_metadata_path(industry_code)
     if not os.path.exists(metadata_path):
         records = []
@@ -295,6 +302,27 @@ def validate_filename(name):
         raise HTTPException(400, "Use a plain PDF, TXT or DOCX filename")
 
 
+def _extract_graph_entities(name, content):
+    from knowledge_graph.graph_builder import KnowledgeGraphBuilder
+    try:
+        from ingestion.entity_extractor import extract_entities
+        entities = extract_entities(content)
+        KnowledgeGraphBuilder().add_document_entities(name, entities)
+        return entities
+    except Exception:
+        return None
+
+
+def _index_postgres(code, name, content, upload_date=None):
+    entities = _extract_graph_entities(name, content)
+    status = "partial" if entities is None else "indexed"
+    path = os.path.join(get_raw_docs_dir(code), name)
+    info = dict(describe(path, content), filename=name, status=status,
+                upload_date=upload_date or datetime.now(timezone.utc).isoformat())
+    pg_index.PostgresIndex(code).replace(info, content, entities or {})
+    return {"filename": name, "status": status}
+
+
 @app.post("/upload")
 def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
     limit("upload_documents", user["user_id"], 6)
@@ -340,6 +368,15 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
                             "message": "Unable to read this file"})
 
     if documents:
+        if pg_index.enabled():
+            for name, content in pending.items():
+                mirror_document(user, name, content=content)
+                with open(os.path.join(raw_docs_dir, name), "wb") as f:
+                    f.write(content)
+                results.append(_index_postgres(industry_code, name, documents[name]))
+            return {"results": results}
+        for name, content in pending.items():
+            mirror_document(user, name, content=content)
         get_vector_store_for_industry(industry_code).add_documents(documents)
         for name, content in pending.items():
             with open(os.path.join(raw_docs_dir, name), "wb") as f:
@@ -407,11 +444,15 @@ def ask_question(request: QueryRequest, user: dict = Depends(get_current_user)):
 
 @app.get("/flags")
 def get_flags(user: dict = Depends(get_current_user)):
+    if pg_index.enabled():
+        return {"flags": get_flagged_equipment(user["industry_code"])}
     return {"flags": cached_flags(user["industry_code"], get_flagged_equipment)}
 
 
 @app.get("/graph")
 def get_graph(user: dict = Depends(get_current_user)):
+    if pg_index.enabled():
+        return pg_index.PostgresIndex(user["industry_code"]).graph()
     graph_path = os.path.join(BASE_DIR, "..", "data", "processed", user["industry_code"], "knowledge_graph.json")
     if not os.path.exists(graph_path):
         return {"nodes": [], "edges": []}
@@ -440,7 +481,8 @@ def get_file(filename: str, user: dict = Depends(get_current_user)):
     validate_filename(filename)
     raw_docs_dir = get_raw_docs_dir(user["industry_code"])
     file_path = os.path.join(raw_docs_dir, filename)
-    if not os.path.exists(file_path):
+    restore_missing(user, filename, file_path)
+    if not os.path.isfile(file_path) or os.path.islink(file_path):
         raise HTTPException(404, "File not found")
     return FileResponse(file_path, filename=filename, headers={"X-Content-Type-Options": "nosniff"})
 
@@ -451,6 +493,7 @@ def reindex_document(filename: str, user: dict = Depends(get_current_user)):
     validate_filename(filename)
     code = user["industry_code"]
     path = os.path.join(get_raw_docs_dir(code), filename)
+    restore_missing(user, filename, path)
     if not os.path.isfile(path) or os.path.islink(path):
         raise HTTPException(404, "File not found")
     if os.path.getsize(path) > 25 * 1024 * 1024:
@@ -462,6 +505,10 @@ def reindex_document(filename: str, user: dict = Depends(get_current_user)):
             raise HTTPException(422, "Unable to read this file") from exc
     if not text.strip():
         raise HTTPException(422, "No extractable text")
+    if pg_index.enabled():
+        date = next((r["upload_date"] for r in _load_metadata(code)
+                     if r["filename"] == filename and r["digest"] == describe(path)["digest"]), None)
+        return _index_postgres(code, filename, text, date)
     docs = {filename: text}
     get_vector_store_for_industry(code).add_documents(docs)
     failed = _extend_knowledge_graph(code, docs)
@@ -483,16 +530,24 @@ def delete_document(filename: str, user: dict = Depends(get_current_user)):
     raw_docs_dir = get_raw_docs_dir(industry_code)
     file_path = os.path.join(raw_docs_dir, safe_filename)
 
-    if not os.path.exists(file_path):
+    restore_missing(user, safe_filename, file_path)
+    if not os.path.isfile(file_path) or os.path.islink(file_path):
         raise HTTPException(404, "File not found")
 
     try:
-        get_vector_store_for_industry(industry_code).delete_document(safe_filename)
-        _remove_document_from_knowledge_graph(industry_code, safe_filename)
+        if pg_index.enabled():
+            pg_index.PostgresIndex(industry_code).delete_document(safe_filename)
+        else:
+            get_vector_store_for_industry(industry_code).delete_document(safe_filename)
+            _remove_document_from_knowledge_graph(industry_code, safe_filename)
+        mirror_document(user, safe_filename)
         os.remove(file_path)
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(500, "Could not finish removal. Retry or reindex this file.") from exc
-    _remove_document_metadata(industry_code, safe_filename)
+    if not pg_index.enabled():
+        _remove_document_metadata(industry_code, safe_filename)
     _pipeline_cache.pop(industry_code, None)
 
     return {"status": "deleted", "filename": safe_filename}
@@ -502,6 +557,27 @@ def delete_document(filename: str, user: dict = Depends(get_current_user)):
 def rebuild_graph(user: dict = Depends(get_current_user)):
     limit("rebuild_graph", user["user_id"], 2)
     industry_code = user["industry_code"]
+    if pg_index.enabled():
+        records = _load_metadata(industry_code)
+        updates = []
+        for record in records:
+            name = record["filename"]
+            validate_filename(name)
+            path = os.path.join(get_raw_docs_dir(industry_code), name)
+            restore_missing(user, name, path)
+            if not os.path.isfile(path) or os.path.islink(path):
+                raise HTTPException(409, "Missing source file. Restore it before rebuilding.")
+            with open(path, "rb") as source:
+                content = source.read(25 * 1024 * 1024 + 1)
+            if fingerprint(content) != record["digest"]:
+                raise HTTPException(409, "Source changed. Reindex the file first.")
+            entities = _extract_graph_entities(name, extract_text(name, content))
+            if entities is None:
+                raise HTTPException(503, "Extraction failed. Existing graph retained.")
+            updates.append((record, entities))
+        if updates:
+            pg_index.PostgresIndex(industry_code).update_graph(updates)
+        return {"status": "rebuilt" if records else "no_documents", "count": len(records)}
     raw_docs_dir = get_raw_docs_dir(industry_code)
 
     documents = {}

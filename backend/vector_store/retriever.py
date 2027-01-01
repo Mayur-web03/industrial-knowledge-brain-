@@ -26,18 +26,21 @@ def _extract_similarity(r: dict) -> float:
 class HybridRetriever:
     def __init__(self, industry_code: str, graph_path=None):
         self.industry_code = industry_code
-        from vector_store.embedder import VectorStoreManager
-        self.vs = VectorStoreManager(industry_code)
-
-        if graph_path is None:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            graph_path = os.path.join(base_dir, "..", "..", "data", "processed", industry_code, "knowledge_graph.json")
-
-        if os.path.exists(graph_path):
-            with open(graph_path, "r") as f:
-                self.graph_data = json.load(f)
+        import pg_index
+        if graph_path is None and pg_index.enabled():
+            self.vs = pg_index.PostgresIndex(industry_code)
+            self.graph_data = self.vs.graph()
         else:
-            self.graph_data = {"nodes": [], "edges": []}
+            from vector_store.embedder import VectorStoreManager
+            self.vs = VectorStoreManager(industry_code)
+            if graph_path is None:
+                base_dir = os.path.dirname(os.path.abspath(__file__))
+                graph_path = os.path.join(base_dir, "..", "..", "data", "processed", industry_code, "knowledge_graph.json")
+            if os.path.exists(graph_path):
+                with open(graph_path, "r") as f:
+                    self.graph_data = json.load(f)
+            else:
+                self.graph_data = {"nodes": [], "edges": []}
 
         self.nodes = {n["id"]: n for n in self.graph_data.get("nodes", [])}
         self.adjacency = {}

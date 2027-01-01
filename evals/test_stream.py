@@ -38,6 +38,17 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(list(pipeline.stream("Unknown", []))[0]["citations"], [])
         llm.stream_answer.assert_called_once()
 
+    def test_vector_volume(self):
+        import os
+        from tempfile import TemporaryDirectory
+        chroma = Mock()
+        with TemporaryDirectory() as root, patch.dict(os.environ, NEXUS_VECTOR_ROOT=root), patch.dict(
+            sys.modules, {"chromadb": chroma, "chromadb.utils": Mock()}
+        ):
+            cls = runpy.run_path(str(BACKEND / "vector_store/embedder.py"))["VectorStoreManager"]
+            cls("WORK01")
+            chroma.PersistentClient.assert_called_once_with(path=os.path.join(root, "WORK01", "chroma_db"))
+
     def test_pdf_page_numbers_across_empty_pages(self):
         with patch.dict(sys.modules, {"chromadb": Mock(), "chromadb.utils": Mock()}):
             cls = runpy.run_path(str(BACKEND / "vector_store/embedder.py"))["VectorStoreManager"]

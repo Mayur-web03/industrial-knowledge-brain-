@@ -3,6 +3,9 @@ import json
 
 
 def load_graph(industry_code: str):
+    import pg_index
+    if pg_index.enabled():
+        return pg_index.PostgresIndex(industry_code).graph()
     base_dir = os.path.dirname(os.path.abspath(__file__))
     graph_path = os.path.join(base_dir, "..", "..", "data", "processed", industry_code, "knowledge_graph.json")
     if not os.path.exists(graph_path):

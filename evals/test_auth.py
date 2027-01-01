@@ -18,9 +18,13 @@ class AuthTests(unittest.TestCase):
             str(Path(__file__).resolve().parents[1] / "backend"), *sys.path
         ]))
         cls.enterClassContext(patch.dict(os.environ, {"JWT_SECRET": secrets.token_hex(32), "REDIS_URL": ""}))
+        cls.enterClassContext(patch.dict(os.environ, NEON_STORAGE_BUCKET=""))
         import database
-        engine = create_engine("sqlite://", poolclass=StaticPool,
-                               connect_args={"check_same_thread": False})
+        if os.getenv("TEST_POSTGRES_URL"):
+            engine = database.build_engine(os.environ["TEST_POSTGRES_URL"])
+        else:
+            engine = create_engine("sqlite://", poolclass=StaticPool,
+                                   connect_args={"check_same_thread": False})
         cls.addClassCleanup(engine.dispose)
         cls.enterClassContext(patch.object(database, "engine", engine))
         cls.enterClassContext(patch.object(database, "SessionLocal", database.sessionmaker(bind=engine)))
@@ -84,6 +88,57 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(failed.json()["type"], "error")
             self.assertNotIn("private detail", failed.text)
 
+    @unittest.skipUnless(os.getenv("TEST_POSTGRES_URL"), "requires disposable pgvector")
+    def test_postgres_index(self):
+        import tempfile
+        from unittest.mock import Mock
+        import app
+        import pg_index
+        from vector_store.retriever import HybridRetriever
+        signup = dict(self.signup, email="vector@example.org", industry_code="VECTOR")
+        token = self.client.post("/auth/signup", json=signup).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        extract = Mock()
+        extract.extract_entities.return_value = {"equipment": ["P1", "P2"]}
+        def encode(texts):
+            return [str([1, 0] + [0] * 382) if "pump" in t else str([0, 1] + [0] * 382)
+                    for t in texts]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            app, "BASE_DIR", str(Path(tmp) / "backend")
+        ), patch.dict(sys.modules, {"ingestion.entity_extractor": extract}), patch.object(
+            pg_index, "encode", side_effect=encode
+        ):
+            (Path(tmp) / "backend").mkdir()
+            name = "manual.txt"
+            def upload(content):
+                result = self.client.post("/upload", headers=headers, files={"files": (name, content)})
+                self.assertEqual(result.json()["results"][0]["status"], "indexed")
+            upload(b"valve\n\npump")
+            index = HybridRetriever("VECTOR").vs
+            self.assertEqual(index.search("pump")[0]["text"], "pump")
+            self.assertEqual(index.search("pump", sources={"other"}), [])
+            self.assertEqual(len(index.search("pump", sources={name})), 2)
+            self.assertFalse(pg_index.PostgresIndex("OTHER").search("pump"))
+            self.assertFalse(pg_index.PostgresIndex("OTHER").graph()["nodes"])
+            with patch.object(app, "BASE_DIR", str(Path(tmp) / "cold")):
+                self.assertEqual(self.client.get("/documents", headers=headers).json()["documents"][0]["filename"], name)
+                self.assertEqual(len(self.client.get("/graph", headers=headers).json()["nodes"]), 3)
+            extract.extract_entities.return_value = {"equipment": ["P3"]}
+            upload(b"new pump")
+            self.assertEqual(len(index.search("pump")), 1)
+            self.assertEqual(set(HybridRetriever("VECTOR").nodes), {name, "P3"})
+            extract.extract_entities.side_effect = ValueError("offline")
+            self.assertEqual(self.client.post("/graph/rebuild", headers=headers).status_code, 503)
+            self.assertIn("P3", HybridRetriever("VECTOR").nodes)
+            extract.extract_entities.side_effect = None
+            extract.extract_entities.return_value = {"equipment": ["P4"]}
+            self.assertEqual(self.client.post("/graph/rebuild", headers=headers).status_code, 200)
+            self.assertIn("P4", HybridRetriever("VECTOR").nodes)
+            self.assertEqual(self.client.delete("/documents/" + name, headers=headers).status_code, 200)
+            self.assertFalse(index.search("pump"))
+            self.assertFalse(index.graph()["nodes"])
+
+    @unittest.skipIf(os.getenv("TEST_POSTGRES_URL"), "local Chroma lifecycle")
     def test_document_lifecycle(self):
         import tempfile
         from unittest.mock import Mock
