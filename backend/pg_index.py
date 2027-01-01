@@ -1,6 +1,8 @@
 """Postgres document catalog, graph evidence and exact cosine retrieval."""
 import json
 from threading import Lock
+from itertools import islice
+from tempfile import TemporaryFile
 from functools import lru_cache
 
 from sqlalchemy import text
@@ -35,8 +37,8 @@ def initialize():
 
 @lru_cache(maxsize=1)
 def model():
-    from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
-    return ONNXMiniLM_L6_V2()
+    from compact_embeddings import MiniLM
+    return MiniLM()
 
 
 _inference = Lock()
@@ -87,16 +89,25 @@ class PostgresIndex:
 
     def replace(self, info, content, entities):
         name = info["filename"]
-        parts = list(chunks(name, content))
-        if not parts:
-            raise ValueError("No indexable content")
-        rows = []
-        for start in range(0, len(parts), 4):
-            batch = parts[start:start + 4]
-            vectors = encode([body for _, body in batch])
-            for (page, body), vector in zip(batch, vectors, strict=True):
-                rows.append(dict(code=self.code, name=name, ordinal=len(rows),
-                                 page=page, body=body, vector=vector))
+        parts = chunks(name, content)
+        # Spool embeddings before opening a database transaction. Model download
+        # and inference can take longer than the pooler's idle transaction timeout.
+        with TemporaryFile(mode="w+", encoding="utf-8") as spool:
+            ordinal = 0
+            while batch := list(islice(parts, 4)):
+                vectors = encode([body for _, body in batch])
+                for (page, body), vector in zip(batch, vectors, strict=True):
+                    row = dict(code=self.code, name=name, ordinal=ordinal,
+                               page=page, body=body, vector=vector)
+                    spool.write(json.dumps(row) + "\n")
+                    ordinal += 1
+            if not ordinal:
+                raise ValueError("No indexable content")
+            spool.seek(0)
+            self._write(info, entities, spool)
+
+    def _write(self, info, entities, spool):
+        name = info["filename"]
         with database.engine.begin() as db:
             db.execute(text("""
                 INSERT INTO nexus_documents(workspace, filename, info, entities)
@@ -107,10 +118,12 @@ class PostgresIndex:
                        entities=json.dumps(entities)))
             db.execute(text("DELETE FROM nexus_chunks WHERE workspace=:code AND filename=:name"),
                        dict(code=self.code, name=name))
-            db.execute(text("""
+            insert = text("""
                 INSERT INTO nexus_chunks(workspace,filename,ordinal,page,body,embedding)
                 VALUES (:code,:name,:ordinal,:page,:body,CAST(:vector AS vector))
-            """), rows)
+            """)
+            while lines := list(islice(spool, 32)):
+                db.execute(insert, [json.loads(line) for line in lines])
 
     def update_graph(self, updates):
         # Reject concurrent replacements and keep the whole previous graph on failure.

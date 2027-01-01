@@ -18,8 +18,19 @@ and nexus_chunks. If the runtime role lacks extension privileges, an administrat
 can run `CREATE EXTENSION IF NOT EXISTS vector;` on the target database first.
 Each document stores its metadata and graph entities as JSONB. NetworkX reconstructs
 the graph from those entities. Exact cosine search uses 384-dimensional MiniLM
-embeddings in pgvector. First use downloads the ONNX model. Verify memory and
-startup latency on the selected Render instance.
+embeddings in pgvector. The PostgreSQL path uses quantized MiniLM on one CPU
+thread and processes a single sequence at a time. First use downloads and
+verifies the pinned model and tokenizer from Hugging Face. To warm the cache
+at build time run `python compact_embeddings.py` from backend with the same
+home directory as the runtime. No user documents are sent to the model host.
+
+On a small Render instance use a single Uvicorn worker. Concurrent uploads
+to the same worker receive 429 while the current batch finishes. Temporary
+vector batches use local scratch space until the PostgreSQL transaction ends.
+Linux logs show process lifetime peak RSS at upload stages. Compare these
+with Render instance metrics, which include other workers and processes.
+Reindex existing documents if consistent quantization across old and new
+vectors is required. The dimensions remain 384.
 
 There is no automatic import of old Chroma files. For existing private bucket
 objects with the same workspace ID and code, call the authenticated

@@ -2,6 +2,7 @@ from __future__ import annotations
 import io
 import logging
 from time import monotonic
+from threading import Lock
 import json
 import os
 import sys
@@ -36,7 +37,7 @@ app = FastAPI(title="Industrial Nexus API")
 
 # ---------- FIXED CORS CONFIGURATION ----------
 # allow_credentials=True ke saath wildcard '*' invalid hota hai.
-# Isliye explicit frontend origins yahan list karo — jitne bhi domains se
+# Isliye explicit frontend origins yahan list karo â€” jitne bhi domains se
 # is backend ko call kiya ja raha hai, sab yahan hone chahiye.
 app.add_middleware(
     CORSMiddleware,
@@ -45,8 +46,8 @@ app.add_middleware(
         "https://industrial-knowledge-brain-git-main-mayur-web03s-projects.vercel.app",
         "http://localhost:5173",
         "https://gmailpdfreader-production.up.railway.app",
-        # 👇 jo bhi actual URL browser address bar mein dikh raha hai jab tum
-        # app use kar rahe ho, wahi yahan hona chahiye — copy-paste karke daal do
+        # ðŸ‘‡ jo bhi actual URL browser address bar mein dikh raha hai jab tum
+        # app use kar rahe ho, wahi yahan hona chahiye â€” copy-paste karke daal do
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -333,14 +334,35 @@ def _index_postgres(code, name, content, upload_date=None):
     return {"filename": name, "status": status}
 
 
+_upload_lock = Lock()
+
+
+def _log_upload_memory(stage):
+    if sys.platform.startswith("linux"):
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+        upload_log.info("Upload %s: process peak RSS %.1f MiB", stage, peak)
+
+
 @app.post("/upload")
 def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
     limit("upload_documents", user["user_id"], 6)
-    industry_code = user["industry_code"]
     if len(files) > 10 or sum(f.size or 0 for f in files) > 25 * 1024 * 1024:
         raise HTTPException(413, "Upload at most 10 files and 25 MiB per request")
     for item in files:
         validate_filename(item.filename)
+    if not _upload_lock.acquire(blocking=False):
+        raise HTTPException(429, "Another upload is processing. Please retry shortly.")
+    try:
+        _log_upload_memory("started")
+        return _process_upload(files, user)
+    finally:
+        _upload_lock.release()
+        _log_upload_memory("finished")
+
+
+def _process_upload(files, user):
+    industry_code = user["industry_code"]
     raw_docs_dir = get_raw_docs_dir(industry_code)
 
     results = []
@@ -349,14 +371,16 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
     documents = {}
     pending = {}
 
+    processed = set()
     for file in files:
+        _log_upload_memory("before parsing")
         content = file.file.read()
         digest = fingerprint(content)
         if digest in known:
             results.append({"filename": file.filename, "status": "duplicate",
                             "message": f"Same content as {known[digest]}"})
             continue
-        if file.filename in pending:
+        if file.filename in processed:
             results.append({"filename": file.filename, "status": "error",
                             "message": "Repeated filename in this batch"})
             continue
@@ -370,26 +394,35 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
                 })
                 continue
 
-            pending[file.filename] = content
-            known[digest] = file.filename
-            documents[file.filename] = text
         except Exception:
             results.append({"filename": file.filename, "status": "error",
                             "message": "Unable to read this file"})
+            continue
+
+        name = file.filename
+        processed.add(name)
+        if pg_index.enabled():
+            _log_upload_memory("after parsing")
+            upload_log.info("Upload: text extracted, saving original (%d bytes)", len(content))
+            mirror_document(user, name, content=content)
+            with open(os.path.join(raw_docs_dir, name), "wb") as f:
+                f.write(content)
+            del content
+            _log_upload_memory("before indexing")
+            upload_log.info("Upload: original saved, starting indexing")
+            try:
+                results.append(_index_postgres(industry_code, name, text))
+            except HTTPException as exc:
+                results.append({"filename": name, "status": "error", "message": exc.detail})
+                continue
+            finally:
+                del text
+        else:
+            pending[name] = content
+            documents[name] = text
+        known[digest] = name
 
     if documents:
-        if pg_index.enabled():
-            for name, content in pending.items():
-                upload_log.info("Upload: text extracted, saving original (%d bytes)", len(content))
-                mirror_document(user, name, content=content)
-                with open(os.path.join(raw_docs_dir, name), "wb") as f:
-                    f.write(content)
-                upload_log.info("Upload: original saved, starting indexing")
-                try:
-                    results.append(_index_postgres(industry_code, name, documents[name]))
-                except HTTPException as exc:
-                    results.append({"filename": name, "status": "error", "message": exc.detail})
-            return {"results": results}
         for name, content in pending.items():
             mirror_document(user, name, content=content)
         get_vector_store_for_industry(industry_code).add_documents(documents)
