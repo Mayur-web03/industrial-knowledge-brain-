@@ -31,7 +31,7 @@ export default function DocumentsView({ data, focus, refresh, go, preview }) {
       const {results} = await uploadFiles(files);
       setNotice(results.map(r => r.filename + " · " + (r.message || (r.status === "partial" ? "Searchable, graph incomplete" : r.status))));
       setRetry(files.filter(f => results.some(r => r.filename === f.name && ["partial","error"].includes(r.status))));
-      await refresh();
+      void refresh();
     } catch (err) {
       setNotice([err.message]); setRetry(files);
     } finally { setBusy(""); }
@@ -41,7 +41,7 @@ export default function DocumentsView({ data, focus, refresh, go, preview }) {
     try {
       const result = await reindexDocument(name);
       setNotice([name + (result.status === "indexed" ? " · Index refreshed" : " · Searchable, graph incomplete")]);
-      await refresh();
+      void refresh();
     } catch (err) { setNotice([err.message]); }
     finally { setBusy(""); }
   }

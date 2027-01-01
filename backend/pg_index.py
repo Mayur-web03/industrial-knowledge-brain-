@@ -1,5 +1,6 @@
 """Postgres document catalog, graph evidence and exact cosine retrieval."""
 import json
+from threading import Lock
 from functools import lru_cache
 
 from sqlalchemy import text
@@ -38,8 +39,17 @@ def model():
     return ONNXMiniLM_L6_V2()
 
 
+_inference = Lock()
+
+
 def encode(strings):
-    return [json.dumps(v.tolist(), allow_nan=False) for v in model()(strings)]
+    # Serialize lazy model download and inference on memory-constrained workers.
+    if not _inference.acquire(timeout=30):
+        raise TimeoutError("Embedding worker busy")
+    try:
+        return [json.dumps(v.tolist(), allow_nan=False) for v in model()(strings)]
+    finally:
+        _inference.release()
 
 
 def chunks(filename, content):
@@ -81,8 +91,8 @@ class PostgresIndex:
         if not parts:
             raise ValueError("No indexable content")
         rows = []
-        for start in range(0, len(parts), 32):
-            batch = parts[start:start + 32]
+        for start in range(0, len(parts), 4):
+            batch = parts[start:start + 4]
             vectors = encode([body for _, body in batch])
             for (page, body), vector in zip(batch, vectors, strict=True):
                 rows.append(dict(code=self.code, name=name, ordinal=len(rows),

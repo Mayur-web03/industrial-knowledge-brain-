@@ -1,5 +1,7 @@
 from __future__ import annotations
 import io
+import logging
+from time import monotonic
 import json
 import os
 import sys
@@ -16,6 +18,7 @@ from auth.limits import limit
 
 from database import Base, engine
 import pg_index
+upload_log = logging.getLogger("uvicorn.error")
 from document_storage import mirror_document, restore_missing
 from operations import operations_router
 from catalog import describe, enrich, fingerprint
@@ -314,12 +317,19 @@ def _extract_graph_entities(name, content):
 
 
 def _index_postgres(code, name, content, upload_date=None):
+    started = monotonic()
     entities = _extract_graph_entities(name, content)
+    upload_log.info("Indexing: graph extraction finished in %.2fs", monotonic() - started)
     status = "partial" if entities is None else "indexed"
     path = os.path.join(get_raw_docs_dir(code), name)
     info = dict(describe(path, content), filename=name, status=status,
                 upload_date=upload_date or datetime.now(timezone.utc).isoformat())
-    pg_index.PostgresIndex(code).replace(info, content, entities or {})
+    try:
+        pg_index.PostgresIndex(code).replace(info, content, entities or {})
+    except Exception as exc:
+        upload_log.error("Indexing failed after %.2fs (%s)", monotonic() - started, type(exc).__name__)
+        raise HTTPException(503, "File saved but indexing failed. Retry the upload.") from None
+    upload_log.info("Indexing complete in %.2fs", monotonic() - started)
     return {"filename": name, "status": status}
 
 
@@ -370,10 +380,15 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
     if documents:
         if pg_index.enabled():
             for name, content in pending.items():
+                upload_log.info("Upload: text extracted, saving original (%d bytes)", len(content))
                 mirror_document(user, name, content=content)
                 with open(os.path.join(raw_docs_dir, name), "wb") as f:
                     f.write(content)
-                results.append(_index_postgres(industry_code, name, documents[name]))
+                upload_log.info("Upload: original saved, starting indexing")
+                try:
+                    results.append(_index_postgres(industry_code, name, documents[name]))
+                except HTTPException as exc:
+                    results.append({"filename": name, "status": "error", "message": exc.detail})
             return {"results": results}
         for name, content in pending.items():
             mirror_document(user, name, content=content)

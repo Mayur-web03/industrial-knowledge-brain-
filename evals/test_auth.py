@@ -137,6 +137,11 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(self.client.delete("/documents/" + name, headers=headers).status_code, 200)
             self.assertFalse(index.search("pump"))
             self.assertFalse(index.graph()["nodes"])
+            pdf = Path(__file__).resolve().parents[1] / "data/raw_docs/IND0001/Maintenance_Report_Pump101.pdf"
+            name = pdf.name
+            upload(pdf.read_bytes())
+            self.assertEqual(index.search("pump")[0]["page"], 1)
+            self.assertEqual(self.client.get("/files/" + name, headers=headers).content, pdf.read_bytes())
 
     @unittest.skipIf(os.getenv("TEST_POSTGRES_URL"), "local Chroma lifecycle")
     def test_document_lifecycle(self):

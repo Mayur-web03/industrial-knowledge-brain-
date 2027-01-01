@@ -128,6 +128,8 @@ export default function ChatView({
 
   const [attachOpen, setAttachOpen] = useState(false);
   const [uploadStatus, setUploadStatus] = useState(null);
+  const uploadTimer = useRef(null);
+  useEffect(() => () => clearTimeout(uploadTimer.current), []);
   const fileInputRef = useRef(null);
   const attachMenuRef = useRef(null);
 
@@ -202,7 +204,8 @@ export default function ChatView({
 
   async function handleAttachFiles(fileList) {
     const files = Array.from(fileList);
-    if (files.length === 0) return;
+    if (!files.length || uploadStatus?.status === "uploading") return;
+    clearTimeout(uploadTimer.current);
     setAttachOpen(false);
 
     for (const file of files) {
@@ -215,10 +218,10 @@ export default function ChatView({
           message: result.message || (result.status === "partial" ? "Searchable, graph incomplete" : "Added to knowledge base"),
         });
       } catch (err) {
-        setUploadStatus({ filename: file.name, status: "error" });
+        setUploadStatus({ filename: file.name, status: "error", message: err.message });
       }
-      setTimeout(() => setUploadStatus(null), 3500);
     }
+    uploadTimer.current = setTimeout(() => setUploadStatus(null), 9000);
   }
 
   function handleCopy(text, idx) {
@@ -519,7 +522,7 @@ export default function ChatView({
           {uploadStatus.status === "success" && <span>✓</span>}
           {uploadStatus.status === "error" && <span>✕</span>}
           <span className="upload-toast-text">
-            {uploadStatus.status === "uploading" && `Uploading ${uploadStatus.filename}...`}
+            {uploadStatus.status === "uploading" && `Uploading and indexing ${uploadStatus.filename}...`}
             {uploadStatus.status === "success" && `${uploadStatus.filename} · ${uploadStatus.message}`}
             {uploadStatus.status === "error" && `${uploadStatus.filename} · ${uploadStatus.message || "Upload failed"}`}
           </span>
@@ -532,7 +535,7 @@ export default function ChatView({
             type="button"
             className="attach-btn"
             onClick={() => setAttachOpen((v) => !v)}
-            disabled={loading}
+            disabled={loading || uploadStatus?.status === "uploading"}
             aria-label="Attach document"
             title="Attach document"
           >

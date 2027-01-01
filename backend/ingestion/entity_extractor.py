@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+client = Groq(api_key=os.getenv("GROQ_API_KEY"), timeout=15.0, max_retries=0)
 
 EXTRACTION_PROMPT = """You are an information extraction system for industrial documents.
 Given the document text below, extract the following entities as a JSON object:
