@@ -217,7 +217,7 @@ export default function ChatView({
     try {
       const { results } = await uploadFiles(files, n =>
         setUploadStatus({filename: files[0].name, status:"uploading",
-          message:n === 100 ? "Saving…" : "Uploading " + n + "%"}));
+          message:n === null ? "Uploading and indexing…" : n === 100 ? "Saving…" : "Uploading " + n + "%"}));
       const ids = new Set(results.map(job => job.id));
       let jobs = results;
       while (mounted.current && jobs.some(pending)) {

@@ -1,4 +1,4 @@
-import { transfer } from "./upload";
+import { postFiles, transfer } from "./upload";
 import { historyFor, readAnswer } from "./stream";
 const API_BASE_URL = (import.meta.env.VITE_API_BASE || "http://localhost:8000").replace(/\/+$/, "");
 const GMAIL_API_BASE = (import.meta.env.VITE_GMAIL_API_BASE || API_BASE_URL).replace(/\/+$/, "");
@@ -132,7 +132,17 @@ export async function fetchFlags() {
   return res.json();
 }
 
-export function uploadFiles(files, onProgress = () => {}) {
+export async function uploadFiles(files, onProgress = () => {}) {
+  // During staggered releases, probe before sending bytes. Never replay a POST.
+  const probe = await fetch(API_BASE_URL + "/uploads", {
+    headers: authHeaders(), cache: "no-store", signal: AbortSignal.timeout(15000)
+  });
+  handleAuthFailure(probe);
+  if (probe.status === 404) {
+    onProgress(null);
+    return postFiles(API_BASE_URL + "/upload", files, authHeaders(), handleAuthFailure, 900000);
+  }
+  if (!probe.ok) throw new Error("Unable to reach the upload service. Please retry.");
   return transfer(API_BASE_URL + "/uploads", files, authHeaders(), handleAuthFailure, onProgress);
 }
 
@@ -141,6 +151,7 @@ export async function getUploads() {
     headers: authHeaders(), cache: "no-store", signal: AbortSignal.timeout(15000)
   });
   handleAuthFailure(res);
+  if (res.status === 404) return [];
   if (!res.ok) throw new Error("Unable to check uploads");
   return (await res.json()).results;
 }

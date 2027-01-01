@@ -31,8 +31,13 @@ export default function DocumentsView({ data, focus, refresh, go, preview }) {
     setNotice([]); setBusy("Uploading…"); setRetry([]);
     try {
       const {results} = await uploadFiles(files, n =>
-        setBusy(n === 100 ? "Saving files…" : "Uploading " + n + "%"));
-      setBatch(results);
+        setBusy(n === null ? "Uploading and indexing…" : n === 100 ? "Saving files…" : "Uploading " + n + "%"));
+      if (results[0].id) setBatch(results);
+      else {
+        setNotice(results.map(r => r.filename + " · " + (r.message || r.status)));
+        setRetry(files.filter(f => results.some(r => r.filename === f.name && ["partial","error"].includes(r.status))));
+        void refresh();
+      }
     } catch (err) {
       setBatch([]);
       setNotice([err.message]); setRetry(files);

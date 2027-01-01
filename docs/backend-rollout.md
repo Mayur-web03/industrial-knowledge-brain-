@@ -24,7 +24,7 @@ verifies the pinned model and tokenizer from Hugging Face. To warm the cache
 at build time run `python compact_embeddings.py` from backend with the same
 home directory as the runtime. No user documents are sent to the model host.
 
-On a small Render instance use a single Uvicorn worker. Concurrent uploads
+On a small Render instance use a single Uvicorn worker. Concurrent legacy uploads
 to the same worker receive 429 while the current batch finishes. Temporary
 vector batches use local scratch space until the PostgreSQL transaction ends.
 Linux logs show process lifetime peak RSS at upload stages. Compare these
