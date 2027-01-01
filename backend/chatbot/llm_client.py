@@ -1,12 +1,24 @@
 import os
 import re
 import json
+from functools import lru_cache
 from groq import Groq
+from model_config import groq_model
 from dotenv import load_dotenv
 
 load_dotenv()
 
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+class MissingModelKey(RuntimeError):
+    pass
+
+
+@lru_cache(maxsize=1)
+def _client():
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    if not key:
+        raise MissingModelKey()
+    return Groq(api_key=key, timeout=30.0, max_retries=0)
+
 
 def assess_confidence(query: str, context: str, answer: str) -> dict:
     """
@@ -34,8 +46,8 @@ CONTEXT:
 ANSWER:
 {answer}"""
 
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+    response = _client().chat.completions.create(
+        model=groq_model(),
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
@@ -60,7 +72,7 @@ ANSWER:
 
 def _messages(query, context, history=()):
     """
-    Sends the user query + retrieved context (from hybrid retriever) to Groq/Llama
+    Sends the user query + retrieved context (from hybrid retriever) to Groq
     and returns a natural language answer grounded in that context.
     """
     system_prompt = """You are an Industrial Knowledge Assistant. You answer questions about 
@@ -140,8 +152,8 @@ history to resolve references only. Do not use it as factual evidence.
 
 
 def stream_answer(query, context, history=()):
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+    response = _client().chat.completions.create(
+        model=groq_model(),
         messages=_messages(query, context, history),
         temperature=0.3, stream=True,
     )

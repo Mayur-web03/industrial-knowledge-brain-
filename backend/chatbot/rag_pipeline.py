@@ -1,3 +1,4 @@
+import logging
 import re
 import sys
 import os
@@ -50,12 +51,35 @@ class RAGPipeline:
                       "page": row.get("page"), "excerpt": row["text"][:360]}
                      for i, row in enumerate(rows, 1)]
         parts = []
-        for piece in stream_answer(query, retrieval["combined_text"], history):
-            parts.append(piece)
-            yield {"type": "delta", "text": piece}
-        answer = "".join(parts).strip()
-        if not answer:
-            raise ValueError("Empty model response")
+        try:
+            for piece in stream_answer(query, retrieval["combined_text"], history):
+                parts.append(piece)
+                yield {"type": "delta", "text": piece}
+            answer = "".join(parts).strip()
+            if not answer:
+                raise ValueError("Empty model response")
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            logging.getLogger("uvicorn.error").warning(
+                "Copilot generation failed: %s status=%s", type(exc).__name__,
+                status if isinstance(status, int) else "unknown")
+            # An investigation must never save raw excerpts as an AI finding.
+            if sources is not None:
+                raise
+            reason = "AI generation is unavailable."
+            if type(exc).__name__ == "MissingModelKey" or status in (401, 403):
+                reason = "AI access is unavailable. Ask the administrator to check Groq credentials."
+            elif status == 404:
+                reason = "The configured AI model is unavailable. Check GROQ_MODEL on the server."
+            elif status == 429:
+                reason = "AI rate limit reached. Try again later."
+            excerpts = "\n\n".join(f"[{i}] {row['text'][:700]}" for i, row in enumerate(rows[:3], 1))
+            yield {"type": "done", **self._empty(query),
+                   "answer": reason + " Matching document excerpts:\n\n" + excerpts,
+                   "confidence_reason": "Source excerpts only. No AI answer was verified.",
+                   "sources": list(dict.fromkeys(c["source"] for c in citations)),
+                   "citations": citations}
+            return
         yield {"type": "checking"}
         result = self._finish(query, retrieval, answer)
         result.pop("raw_context", None)

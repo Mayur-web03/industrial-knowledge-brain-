@@ -1,6 +1,7 @@
 import os
 import json
 from groq import Groq
+from model_config import groq_model
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -25,12 +26,12 @@ Document text:
 
 def extract_entities(text: str) -> dict:
     """
-    Sends document text to Groq (Llama model) and returns extracted entities as a dict.
+    Sends document text to Groq and returns extracted entities as a dict.
     """
     truncated_text = text[:8000]
 
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=groq_model(),
         messages=[
             {"role": "user", "content": EXTRACTION_PROMPT.format(text=truncated_text)}
         ],

@@ -34,9 +34,30 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(rest[-1]["answer"], "Pump [1]")
         self.assertEqual(rest[-1]["citations"][0]["page"], 3)
         self.assertNotIn("raw_context", rest[-1])
+        failure = RuntimeError("private provider response")
+        failure.status_code = 429
+        llm.stream_answer.side_effect = failure
+        with self.assertLogs("uvicorn.error", "WARNING") as logs:
+            fallback = list(pipeline.stream("What caused it?", history))[-1]
+            with self.assertRaises(RuntimeError):
+                list(pipeline.stream("Investigate", [], sources={"a.pdf"}))
+        self.assertIn("rate limit", fallback["answer"])
+        self.assertIn("[1] Pump record", fallback["answer"])
+        self.assertEqual(fallback["citations"][0]["page"], 3)
+        self.assertEqual(fallback["confidence"], 0)
+        self.assertNotIn("private provider response", str(logs.output) + str(fallback))
+        llm.stream_answer.reset_mock()
         retriever.retrieve.return_value = {"vector_results": []}
         self.assertEqual(list(pipeline.stream("Unknown", []))[0]["citations"], [])
-        llm.stream_answer.assert_called_once()
+        llm.stream_answer.assert_not_called()
+
+    def test_model_configuration(self):
+        import os
+        config = runpy.run_path(str(BACKEND / "model_config.py"))
+        with patch.dict(os.environ, GROQ_MODEL="  "):
+            self.assertEqual(config["groq_model"](), "openai/gpt-oss-120b")
+        with patch.dict(os.environ, GROQ_MODEL=" example "):
+            self.assertEqual(config["groq_model"](), "example")
 
     def test_vector_volume(self):
         import os

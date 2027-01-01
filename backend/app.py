@@ -295,7 +295,8 @@ def get_gmail_service():
 
 @app.get("/")
 def health_check():
-    return {"status": "ok", "message": "Industrial Nexus API is running"}
+    return {"status": "ok", "message": "Industrial Nexus API is running",
+            "release": os.getenv("RENDER_GIT_COMMIT", "")[:7]}
 
 
 # ---------- Document Upload Endpoint ----------
@@ -462,8 +463,12 @@ def stream_question(request: StreamRequest, user: dict = Depends(get_current_use
             history = [turn.model_dump() for turn in request.history]
             for event in pipeline.stream(request.query, history, request.n_results, request.graph_depth):
                 yield json.dumps(event) + "\n"
-        except Exception:
-            yield '{"type":"error","message":"Answer interrupted. Please retry."}\n'
+        except Exception as exc:
+            import traceback
+            frames = traceback.extract_tb(exc.__traceback__)
+            location = " > ".join(f"{os.path.basename(f.filename)}:{f.lineno}" for f in frames[-5:])
+            upload_log.error("Copilot stream failed: %s at %s", type(exc).__name__, location)
+            yield '{"type":"error","message":"Copilot could not complete this request. Check the server logs for the Copilot stream error."}\n'
 
     return StreamingResponse(events(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
