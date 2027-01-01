@@ -1,3 +1,4 @@
+import { postFiles } from "./upload";
 import { historyFor, readAnswer } from "./stream";
 const API_BASE_URL = (import.meta.env.VITE_API_BASE || "http://localhost:8000").replace(/\/+$/, "");
 const GMAIL_API_BASE = (import.meta.env.VITE_GMAIL_API_BASE || API_BASE_URL).replace(/\/+$/, "");
@@ -123,6 +124,7 @@ export async function checkHealth() {
 
 export async function fetchFlags() {
   const res = await fetch(`${API_BASE_URL}/flags`, {
+    signal: AbortSignal.timeout(45000),
     headers: { ...authHeaders() },
   });
   handleAuthFailure(res);
@@ -131,18 +133,7 @@ export async function fetchFlags() {
 }
 
 export async function uploadFiles(files) {
-  const formData = new FormData();
-  for (const file of files) {
-    formData.append("files", file);
-  }
-  const res = await fetch(`${API_BASE_URL}/upload`, {
-    method: "POST",
-    headers: { ...authHeaders() },
-    body: formData,
-  });
-  handleAuthFailure(res);
-  if (!res.ok) throw new Error(`/upload failed: ${res.status}`);
-  return res.json();
+  return postFiles(API_BASE_URL + "/upload", files, authHeaders(), handleAuthFailure);
 }
 
 export async function deleteDocument(filename) {
@@ -160,6 +151,7 @@ export async function deleteDocument(filename) {
 
 export async function fetchGraph() {
   const res = await fetch(`${API_BASE_URL}/graph`, {
+    signal: AbortSignal.timeout(45000),
     headers: { ...authHeaders() },
   });
   handleAuthFailure(res);
@@ -169,6 +161,7 @@ export async function fetchGraph() {
 
 export async function fetchDocuments() {
   const res = await fetch(`${API_BASE_URL}/documents`, {
+    signal: AbortSignal.timeout(45000),
     headers: { ...authHeaders() },
   });
   handleAuthFailure(res);
@@ -211,7 +204,7 @@ export async function downloadRecord(name) {
 
 export async function reindexDocument(name) {
   const response = await fetch(API_BASE_URL + "/documents/" + encodeURIComponent(name) + "/reindex",
-    {method:"POST", headers:authHeaders()});
+    {method:"POST", headers:authHeaders(), signal:AbortSignal.timeout(120000)});
   handleAuthFailure(response);
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
@@ -237,7 +230,7 @@ async function operationsRequest(path, payload, signal) {
 }
 
 export async function fetchJournal() {
-  return (await (await operationsRequest("")).json()).entries;
+  return (await (await operationsRequest("", undefined, AbortSignal.timeout(45000))).json()).entries;
 }
 
 export async function saveRecord(record) {
