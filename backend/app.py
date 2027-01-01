@@ -1,5 +1,7 @@
 from __future__ import annotations
 import io
+from contextlib import asynccontextmanager
+from upload_jobs import UploadQueue
 import logging
 from time import monotonic
 from threading import Lock
@@ -33,7 +35,16 @@ from knowledge_graph.flag_cache import cached_flags
 Base.metadata.create_all(bind=engine)
 pg_index.initialize()
 
-app = FastAPI(title="Industrial Nexus API")
+@asynccontextmanager
+async def lifespan(application):
+    uploads.start()
+    try:
+        yield
+    finally:
+        uploads.close()
+
+
+app = FastAPI(title="Industrial Nexus API", lifespan=lifespan)
 
 # ---------- FIXED CORS CONFIGURATION ----------
 # allow_credentials=True ke saath wildcard '*' invalid hota hai.
@@ -185,8 +196,8 @@ def _remove_document_metadata(industry_code: str, filename: str):
     _save_metadata(industry_code, records)
 
 
-def extract_text(filename: str, content: bytes) -> str:
-    from pypdf import PdfReader
+def extract_text(filename: str, content: bytes, progress=lambda *args: None) -> str:
+    from pdf_text import extract_pdf
     from docx import Document as DocxDocument
     ext = filename.lower().rsplit(".", 1)[-1]
 
@@ -194,8 +205,8 @@ def extract_text(filename: str, content: bytes) -> str:
         return content.decode("utf-8", errors="ignore")
 
     if ext == "pdf":
-        reader = PdfReader(io.BytesIO(content))
-        return "\f".join((page.extract_text() or "").replace("\f", " ") for page in reader.pages)
+        return extract_pdf(content, lambda n, total: progress(
+            2 + 26 * n // total, f"Reading page {n} of {total}"))
 
     if ext == "docx":
         doc = DocxDocument(io.BytesIO(content))
@@ -318,8 +329,9 @@ def _extract_graph_entities(name, content):
         return None
 
 
-def _index_postgres(code, name, content, upload_date=None):
+def _index_postgres(code, name, content, upload_date=None, progress=lambda *args: None):
     started = monotonic()
+    progress(35, "Extracting graph entities")
     entities = _extract_graph_entities(name, content)
     upload_log.info("Indexing: graph extraction finished in %.2fs", monotonic() - started)
     status = "partial" if entities is None else "indexed"
@@ -327,7 +339,7 @@ def _index_postgres(code, name, content, upload_date=None):
     info = dict(describe(path, content), filename=name, status=status,
                 upload_date=upload_date or datetime.now(timezone.utc).isoformat())
     try:
-        pg_index.PostgresIndex(code).replace(info, content, entities or {})
+        pg_index.PostgresIndex(code).replace(info, content, entities or {}, progress)
     except Exception as exc:
         upload_log.error("Indexing failed after %.2fs (%s)", monotonic() - started, type(exc).__name__)
         raise HTTPException(503, "File saved but indexing failed. Retry the upload.") from None
@@ -345,13 +357,40 @@ def _log_upload_memory(stage):
         upload_log.info("Upload %s: process peak RSS %.1f MiB", stage, peak)
 
 
-@app.post("/upload")
-def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
+def _validate_upload(files, user):
     limit("upload_documents", user["user_id"], 6)
     if len(files) > 10 or sum(f.size or 0 for f in files) > 25 * 1024 * 1024:
         raise HTTPException(413, "Upload at most 10 files and 25 MiB per request")
     for item in files:
         validate_filename(item.filename)
+
+
+def _index_job(row, progress):
+    user = dict(industry_code=row["workspace"], industry_id=row["industry"], user_id=row["owner"])
+    file = UploadFile(io.BytesIO(row["payload"]), filename=row["filename"])
+    with _upload_lock:
+        return _process_upload([file], user, progress)["results"][0]
+
+
+uploads = UploadQueue(engine, _index_job)
+
+
+@app.post("/uploads", status_code=202)
+def enqueue_upload(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
+    _validate_upload(files, user)
+    return uploads.submit(user, files)
+
+
+@app.get("/uploads")
+def upload_status(user: dict = Depends(get_current_user)):
+    return {"results": uploads.list(user)}
+
+
+@app.post("/upload")
+def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
+    _validate_upload(files, user)
+    for file in files:
+        uploads.check_idle(user["industry_code"], file.filename)
     if not _upload_lock.acquire(blocking=False):
         raise HTTPException(429, "Another upload is processing. Please retry shortly.")
     try:
@@ -362,7 +401,7 @@ def upload_documents(files: List[UploadFile] = File(...), user: dict = Depends(g
         _log_upload_memory("finished")
 
 
-def _process_upload(files, user):
+def _process_upload(files, user, progress=lambda *args: None):
     industry_code = user["industry_code"]
     raw_docs_dir = get_raw_docs_dir(industry_code)
 
@@ -386,7 +425,7 @@ def _process_upload(files, user):
                             "message": "Repeated filename in this batch"})
             continue
         try:
-            text = extract_text(file.filename, content)
+            text = extract_text(file.filename, content, progress)
             if not text.strip():
                 results.append({
                     "filename": file.filename,
@@ -403,6 +442,7 @@ def _process_upload(files, user):
         name = file.filename
         processed.add(name)
         if pg_index.enabled():
+            progress(30, "Saving original")
             _log_upload_memory("after parsing")
             upload_log.info("Upload: text extracted, saving original (%d bytes)", len(content))
             mirror_document(user, name, content=content)
@@ -412,7 +452,7 @@ def _process_upload(files, user):
             _log_upload_memory("before indexing")
             upload_log.info("Upload: original saved, starting indexing")
             try:
-                results.append(_index_postgres(industry_code, name, text))
+                results.append(_index_postgres(industry_code, name, text, progress=progress))
             except HTTPException as exc:
                 results.append({"filename": name, "status": "error", "message": exc.detail})
                 continue
@@ -426,7 +466,9 @@ def _process_upload(files, user):
     if documents:
         for name, content in pending.items():
             mirror_document(user, name, content=content)
+        progress(40, "Indexing text")
         get_vector_store_for_industry(industry_code).add_documents(documents)
+        progress(95, "Updating knowledge graph")
         for name, content in pending.items():
             with open(os.path.join(raw_docs_dir, name), "wb") as f:
                 f.write(content)
@@ -543,6 +585,7 @@ def get_file(filename: str, user: dict = Depends(get_current_user)):
 @app.post("/documents/{filename}/reindex")
 def reindex_document(filename: str, user: dict = Depends(get_current_user)):
     limit("upload_documents", user["user_id"], 6)
+    uploads.check_idle(user["industry_code"], filename)
     validate_filename(filename)
     code = user["industry_code"]
     path = os.path.join(get_raw_docs_dir(code), filename)
@@ -576,6 +619,7 @@ def reindex_document(filename: str, user: dict = Depends(get_current_user)):
 
 @app.delete("/documents/{filename}")
 def delete_document(filename: str, user: dict = Depends(get_current_user)):
+    uploads.check_idle(user["industry_code"], filename)
     validate_filename(filename)
     industry_code = user["industry_code"]
     safe_filename = os.path.basename(filename)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { jobLabel, pending } from "../upload";
 import Truncate from "./Truncate";
-import { uploadFiles } from "../api";
+import { getUploads, uploadFiles } from "../api";
 
 import { Activity, ArrowUpRight, ArrowUp, Network, BookOpen, FileText, Square, Sparkles } from "lucide-react";
 import { Evidence, citedText } from "./Evidence";
@@ -129,7 +130,11 @@ export default function ChatView({
   const [attachOpen, setAttachOpen] = useState(false);
   const [uploadStatus, setUploadStatus] = useState(null);
   const uploadTimer = useRef(null);
-  useEffect(() => () => clearTimeout(uploadTimer.current), []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; clearTimeout(uploadTimer.current); };
+  }, []);
   const fileInputRef = useRef(null);
   const attachMenuRef = useRef(null);
 
@@ -208,18 +213,28 @@ export default function ChatView({
     clearTimeout(uploadTimer.current);
     setAttachOpen(false);
 
-    for (const file of files) {
-      setUploadStatus({ filename: file.name, status: "uploading" });
-      try {
-        const { results: [result] } = await uploadFiles([file]);
-        setUploadStatus({
-          filename: file.name,
-          status: result.status === "error" ? "error" : "success",
-          message: result.message || (result.status === "partial" ? "Searchable, graph incomplete" : "Added to knowledge base"),
-        });
-      } catch (err) {
-        setUploadStatus({ filename: file.name, status: "error", message: err.message });
+    setUploadStatus({ filename: files[0].name, status: "uploading" });
+    try {
+      const { results } = await uploadFiles(files, n =>
+        setUploadStatus({filename: files[0].name, status:"uploading",
+          message:n === 100 ? "Saving…" : "Uploading " + n + "%"}));
+      const ids = new Set(results.map(job => job.id));
+      let jobs = results;
+      while (mounted.current && jobs.some(pending)) {
+        const job = jobs.find(j => j.status === "running") || jobs.find(pending);
+        setUploadStatus({filename:job.filename, status:"uploading", message:jobLabel(job)});
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        if (!mounted.current) return;
+        jobs = (await getUploads()).filter(j => ids.has(j.id));
+        if (jobs.length !== ids.size) throw new Error("Check Documents for the latest status.");
       }
+      if (!mounted.current) return;
+      const result = jobs.find(j => j.status === "error") || jobs.find(j => j.status === "partial") || jobs[0];
+      setUploadStatus({filename:result.filename, status:result.status === "error" ? "error" : "success",
+        message:jobLabel(result) + (jobs.length > 1 ? " · See all results in Documents" : "")});
+    } catch (err) {
+      if (!mounted.current) return;
+      setUploadStatus({ filename: files[0].name, status: "error", message: err.message });
     }
     uploadTimer.current = setTimeout(() => setUploadStatus(null), 9000);
   }
@@ -522,7 +537,7 @@ export default function ChatView({
           {uploadStatus.status === "success" && <span>✓</span>}
           {uploadStatus.status === "error" && <span>✕</span>}
           <span className="upload-toast-text">
-            {uploadStatus.status === "uploading" && `Uploading and indexing ${uploadStatus.filename}...`}
+            {uploadStatus.status === "uploading" && `${uploadStatus.filename} · ${uploadStatus.message || "Uploading…"}`}
             {uploadStatus.status === "success" && `${uploadStatus.filename} · ${uploadStatus.message}`}
             {uploadStatus.status === "error" && `${uploadStatus.filename} · ${uploadStatus.message || "Upload failed"}`}
           </span>

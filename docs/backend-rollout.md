@@ -137,3 +137,18 @@ workspace and email, valid for 24 hours and consumed on account creation.
 Resending replaces the link. Revocation cancels pending access only.
 Members sign in after acceptance. Existing accounts cannot move workspaces
 or join a second workspace. Use the exact invited email including case.
+
+## Background uploads
+
+Deploy the API before switching web clients to POST /uploads. Startup creates
+nexus_upload_jobs in the existing database. Keep one worker on small instances.
+The worker stores one temporary binary per file until completion or failure.
+Allow room for queued uploads and database WAL. The queue accepts 30 outstanding
+files per workspace. A worker that stops mid-file leaves a five-minute lease,
+after which the file can restart. Keep the API awake while jobs are running.
+
+Check for HTTP 202, then GET /uploads with the same user. The list includes
+active jobs and the past hour of results. Progress is weighted by processing
+stage, with actual page and segment counts. Completed job metadata older than
+one day is pruned on the next submission. The legacy POST /upload stays synchronous.
+Before rolling back, drain the queue or restart the new worker to finish it.

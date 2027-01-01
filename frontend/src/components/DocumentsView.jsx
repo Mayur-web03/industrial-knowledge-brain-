@@ -1,3 +1,4 @@
+import UploadProgress from "./UploadProgress";
 import { useRef, useState } from "react";
 import { FileText, UploadCloud, Trash2, Download, Network, RotateCw } from "lucide-react";
 import { uploadFiles, deleteDocument, downloadRecord, reindexDocument } from "../api";
@@ -11,6 +12,7 @@ export default function DocumentsView({ data, focus, refresh, go, preview }) {
   const [drag,setDrag] = useState(false);
   const [notice,setNotice] = useState([]);
   const [retry,setRetry] = useState([]);
+  const [batch,setBatch] = useState([]);
   const picker = useRef(null);
   const docs = data.docs.filter(d => (!category || d.category === category) &&
     (!status || d.status === status) &&
@@ -26,13 +28,13 @@ export default function DocumentsView({ data, focus, refresh, go, preview }) {
     }
     const collisions = files.filter(f => data.docs.some(d => d.filename === f.name));
     if (collisions.length && !window.confirm("Replace the existing files if their content changed? " + collisions.map(f => f.name).join(", "))) return;
-    setNotice([]); setBusy("Processing " + files.length + " files…"); setRetry([]);
+    setNotice([]); setBusy("Uploading…"); setRetry([]);
     try {
-      const {results} = await uploadFiles(files);
-      setNotice(results.map(r => r.filename + " · " + (r.message || (r.status === "partial" ? "Searchable, graph incomplete" : r.status))));
-      setRetry(files.filter(f => results.some(r => r.filename === f.name && ["partial","error"].includes(r.status))));
-      void refresh();
+      const {results} = await uploadFiles(files, n =>
+        setBusy(n === 100 ? "Saving files…" : "Uploading " + n + "%"));
+      setBatch(results);
     } catch (err) {
+      setBatch([]);
       setNotice([err.message]); setRetry(files);
     } finally { setBusy(""); }
   }
@@ -65,6 +67,7 @@ export default function DocumentsView({ data, focus, refresh, go, preview }) {
       {notice.map((text,i) => <p key={i}>{text}</p>)}
       {!!retry.length && <button className="nx-link" disabled={!!busy} onClick={() => upload(retry)}><RotateCw size={14}/>Retry incomplete files</button>}
     </div>}
+    <UploadProgress batch={batch} refresh={refresh}/>
     <div className="nx-tools">
       <input type="search" placeholder="Search files, assets or procedures" aria-label="Search documents" value={query} onChange={e => setQuery(e.target.value)}/>
       <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>

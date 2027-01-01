@@ -203,6 +203,8 @@ class AuthTests(unittest.TestCase):
     def test_private_upload_and_disabled_routes(self):
         response = self.client.post("/upload", files={"files": ("note.txt", b"test")})
         self.assertIn(response.status_code, (401, 403))
+        self.assertIn(self.client.get("/uploads").status_code, (401, 403))
+        self.assertIn(self.client.post("/uploads", files={"files": ("note.txt", b"test")}).status_code, (401, 403))
         self.assertEqual(self.client.post("/gmail/sync").status_code, 404)
 
     def test_lightweight_startup(self):

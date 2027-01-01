@@ -1,4 +1,4 @@
-import { postFiles } from "./upload";
+import { transfer } from "./upload";
 import { historyFor, readAnswer } from "./stream";
 const API_BASE_URL = (import.meta.env.VITE_API_BASE || "http://localhost:8000").replace(/\/+$/, "");
 const GMAIL_API_BASE = (import.meta.env.VITE_GMAIL_API_BASE || API_BASE_URL).replace(/\/+$/, "");
@@ -132,8 +132,17 @@ export async function fetchFlags() {
   return res.json();
 }
 
-export async function uploadFiles(files) {
-  return postFiles(API_BASE_URL + "/upload", files, authHeaders(), handleAuthFailure);
+export function uploadFiles(files, onProgress = () => {}) {
+  return transfer(API_BASE_URL + "/uploads", files, authHeaders(), handleAuthFailure, onProgress);
+}
+
+export async function getUploads() {
+  const res = await fetch(API_BASE_URL + "/uploads", {
+    headers: authHeaders(), cache: "no-store", signal: AbortSignal.timeout(15000)
+  });
+  handleAuthFailure(res);
+  if (!res.ok) throw new Error("Unable to check uploads");
+  return (await res.json()).results;
 }
 
 export async function deleteDocument(filename) {

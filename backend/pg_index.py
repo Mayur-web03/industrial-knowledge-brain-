@@ -87,8 +87,9 @@ class PostgresIndex:
                 builder.add_document_entities(name, entities)
         return nx.node_link_data(builder.graph, edges="edges")
 
-    def replace(self, info, content, entities):
+    def replace(self, info, content, entities, progress=lambda *args: None):
         name = info["filename"]
+        total = sum(1 for _ in chunks(name, content))
         parts = chunks(name, content)
         # Spool embeddings before opening a database transaction. Model download
         # and inference can take longer than the pooler's idle transaction timeout.
@@ -101,8 +102,10 @@ class PostgresIndex:
                                page=page, body=body, vector=vector)
                     spool.write(json.dumps(row) + "\n")
                     ordinal += 1
+                progress(40 + 54 * ordinal // total, f"Indexing segment {ordinal} of {total}")
             if not ordinal:
                 raise ValueError("No indexable content")
+            progress(95, "Writing search index")
             spool.seek(0)
             self._write(info, entities, spool)
 
@@ -118,12 +121,13 @@ class PostgresIndex:
                        entities=json.dumps(entities)))
             db.execute(text("DELETE FROM nexus_chunks WHERE workspace=:code AND filename=:name"),
                        dict(code=self.code, name=name))
-            insert = text("""
-                INSERT INTO nexus_chunks(workspace,filename,ordinal,page,body,embedding)
-                VALUES (:code,:name,:ordinal,:page,:body,CAST(:vector AS vector))
-            """)
-            while lines := list(islice(spool, 32)):
-                db.execute(insert, [json.loads(line) for line in lines])
+            # Stream rows in the same transaction as the catalog update.
+            with db.connection.driver_connection.cursor() as cursor:
+                with cursor.copy("COPY nexus_chunks (workspace,filename,ordinal,page,body,embedding) FROM STDIN") as stream:
+                    for line in spool:
+                        row = json.loads(line)
+                        stream.write_row((self.code, name, row["ordinal"], row["page"],
+                                          row["body"], row["vector"]))
 
     def update_graph(self, updates):
         # Reject concurrent replacements and keep the whole previous graph on failure.
