@@ -139,6 +139,9 @@ class AuthTests(unittest.TestCase):
             self.assertFalse(index.graph()["nodes"])
             pdf = Path(__file__).resolve().parents[1] / "data/raw_docs/IND0001/Maintenance_Report_Pump101.pdf"
             name = pdf.name
+            with app._upload_lock:
+                busy = self.client.post("/upload", headers=headers, files={"files": (name, pdf.read_bytes())})
+                self.assertEqual(busy.status_code, 429)
             upload(pdf.read_bytes())
             self.assertEqual(index.search("pump")[0]["page"], 1)
             self.assertEqual(self.client.get("/files/" + name, headers=headers).content, pdf.read_bytes())
