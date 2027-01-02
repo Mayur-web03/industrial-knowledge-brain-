@@ -29,7 +29,7 @@ export async function askBrain(query, { n_results = 5, graph_depth = 1 } = {}) {
 }
 
 export async function checkHealth() {
-  const res = await apiFetch(`${API_BASE_URL}/`);
+  const res = await apiFetch(API_BASE_URL);
   if (!res.ok) throw new Error(`health check failed: ${res.status}`);
   return res.json();
 }
