@@ -54,7 +54,8 @@ def baseline(cases, ranked_mode=False):
 def ask(query):
     request = Request("http://127.0.0.1:8000/ask",
                       data=json.dumps({"query": query, "n_results": 3}).encode(),
-                      headers={"Authorization": "Bearer " + os.environ["NEXUS_TOKEN"],
+                      headers={"Cookie": "__Host-nexus=" + os.environ["NEXUS_TOKEN"],
+                               "Origin": "http://localhost:5173", "X-Nexus-Request": "1",
                                "Content-Type": "application/json"})
     with urlopen(request, timeout=90) as response:
         result = json.load(response)

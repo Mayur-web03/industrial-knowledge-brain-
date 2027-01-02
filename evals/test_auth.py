@@ -17,7 +17,7 @@ class AuthTests(unittest.TestCase):
         cls.enterClassContext(patch.object(sys, "path", [
             str(Path(__file__).resolve().parents[1] / "backend"), *sys.path
         ]))
-        cls.enterClassContext(patch.dict(os.environ, {"JWT_SECRET": secrets.token_hex(32), "REDIS_URL": ""}))
+        cls.enterClassContext(patch.dict(os.environ, {"FRONTEND_ORIGIN": "https://app.example.org", "JWT_SECRET": secrets.token_hex(32), "REDIS_URL": ""}))
         cls.enterClassContext(patch.dict(os.environ, NEON_STORAGE_BUCKET=""))
         import database
         if os.getenv("TEST_POSTGRES_URL"):
@@ -29,16 +29,58 @@ class AuthTests(unittest.TestCase):
         cls.enterClassContext(patch.object(database, "engine", engine))
         cls.enterClassContext(patch.object(database, "SessionLocal", database.sessionmaker(bind=engine)))
         import app
-        cls.client = cls.enterClassContext(TestClient(app.app))
+        cls.client = cls.enterClassContext(TestClient(
+            app.app, base_url="https://api.example.org",
+            headers={"Origin": "https://app.example.org", "X-Nexus-Request": "1"},
+        ))
         cls.creds = {"email": "plant@example.org", "password": secrets.token_urlsafe(20)}
         cls.signup = dict(cls.creds, industry_name="Test", industry_code="PLANT42")
+
+    def setUp(self):
+        self.client.cookies.clear()
+
+    def session_headers(self, result):
+        self.assertEqual(result.status_code, 200)
+        self.assertNotIn("token", result.json())
+        cookie = result.headers["set-cookie"]
+        for flag in ("HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=28800"):
+            self.assertIn(flag, cookie)
+        self.assertNotIn("Domain=", cookie)
+        self.assertEqual(result.headers["cache-control"], "no-store")
+        self.client.cookies.clear()
+        return {"Cookie": "__Host-nexus=" + result.cookies["__Host-nexus"]}
+
+    def test_request_origin(self):
+        for invalid in ({"Origin": "https://other.example.org"}, {"Origin": "null"},
+                        {"X-Nexus-Request": ""}):
+            self.assertEqual(self.client.post("/auth/login", headers=invalid, json={}).status_code, 403)
+        with TestClient(self.client.app, base_url="https://api.example.org") as anonymous:
+            self.assertEqual(anonymous.post("/auth/login", json={}).status_code, 403)
+            self.assertEqual(anonymous.post("/auth/login", headers={"X-Nexus-Request":"1"}).status_code, 403)
+            self.assertEqual(anonymous.post("/auth/login", headers={"Origin":"https://app.example.org"}).status_code, 403)
+
+    def test_invalid_password_is_not_echoed(self):
+        response = self.client.post("/auth/signup", json=dict(self.signup, password="short-test"))
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn("short-test", response.text)
 
     def test_login_and_workspace(self):
         response = self.client.post("/auth/signup", json=self.signup)
         self.assertEqual(response.status_code, 200)
+        from database import SessionLocal
+        from auth.models import User
+        from auth.auth_utils import verify_password
+        with SessionLocal() as db:
+            stored = db.query(User).filter_by(email=self.creds["email"]).one().hashed_password
+            self.assertTrue(stored.startswith("$2"))
+            self.assertTrue(verify_password(self.creds["password"], stored))
+            self.assertFalse(verify_password("incorrect", stored))
+            self.assertNotIn(stored, response.text)
+            self.assertNotIn(self.creds["password"], response.text)
         result = self.client.post("/auth/login", json=self.creds)
         self.assertEqual(result.status_code, 200)
-        headers = {"Authorization": "Bearer " + result.json()["token"]}
+        self.assertEqual(self.client.get("/auth/me").status_code, 200)
+        headers = self.session_headers(result)
         self.assertEqual(self.client.get("/auth/me", headers=headers).json()["industry_code"], "PLANT42")
         duplicate = dict(self.signup, email="second@example.org", industry_code="plant42")
         self.assertEqual(self.client.post("/auth/signup", json=duplicate).status_code, 409)
@@ -46,10 +88,22 @@ class AuthTests(unittest.TestCase):
                                           files={"files": ("bad.exe", b"test")}).status_code, 400)
 
         self.assertNotIn("session_id", self.client.get("/auth/me", headers=headers).json())
-        self.assertEqual(self.client.post("/auth/logout", headers=headers).status_code, 204)
+        legacy = {"Authorization": "Bearer " + result.cookies["__Host-nexus"]}
+        self.assertEqual(self.client.get("/auth/me", headers=legacy).status_code, 401)
+        denied = self.client.post("/auth/logout", headers={**headers, "Origin": "https://evil.example.org"})
+        self.assertEqual(denied.status_code, 403)
+        logout = self.client.post("/auth/logout", headers=headers)
+        self.assertEqual(logout.status_code, 204)
+        self.assertIn("Max-Age=0", logout.headers["set-cookie"])
         self.assertEqual(self.client.get("/auth/me", headers=headers).status_code, 401)
-        original = {"Authorization": "Bearer " + response.json()["token"]}
+        original = self.session_headers(response)
         self.assertEqual(self.client.get("/auth/me", headers=original).status_code, 200)
+        from auth import auth_utils
+        import time
+        now = time.time()
+        with patch.object(auth_utils, "time") as clock:
+            clock.time.return_value = now + auth_utils.SESSION_SECONDS + 1
+            self.assertEqual(self.client.get("/auth/me", headers=original).status_code, 401)
 
     def test_limits(self):
         from auth import limits
@@ -69,7 +123,7 @@ class AuthTests(unittest.TestCase):
         from unittest.mock import Mock
         res = self.client.post("/auth/signup", json=dict(self.signup, email="chat@example.org",
                                                         industry_code="CHAT01"))
-        headers = {"Authorization": "Bearer " + res.json()["token"]}
+        headers = self.session_headers(res)
         self.assertIn(self.client.post("/ask/stream", json={"query": "Q"}).status_code, (401, 403))
         turn = {"role": "user", "content": "Pump"}
         for history in [[turn] * 9, [dict(turn, role="system")]]:
@@ -96,8 +150,8 @@ class AuthTests(unittest.TestCase):
         import pg_index
         from vector_store.retriever import HybridRetriever
         signup = dict(self.signup, email="vector@example.org", industry_code="VECTOR")
-        token = self.client.post("/auth/signup", json=signup).json()["token"]
-        headers = {"Authorization": "Bearer " + token}
+        token = self.client.post("/auth/signup", json=signup)
+        headers = self.session_headers(token)
         extract = Mock()
         extract.extract_entities.return_value = {"equipment": ["P1", "P2"]}
         def encode(texts):
@@ -219,8 +273,8 @@ class AuthTests(unittest.TestCase):
                                     RESEND_API_KEY="test", RECOVERY_FROM="team@example.org"))
         mail = self.enterContext(patch.object(recovery.httpx, "post"))
         account = dict(self.signup, email="recover@example.org", industry_code="RECOVER")
-        session = self.client.post("/auth/signup", json=account).json()["token"]
-        headers = {"Authorization": "Bearer " + session}
+        session = self.client.post("/auth/signup", json=account)
+        headers = self.session_headers(session)
         forgot = "/auth/forgot-password"
         unknown = self.client.post(forgot, json={"email": "unknown@example.org"})
         mail.assert_not_called()
@@ -274,8 +328,7 @@ class AuthTests(unittest.TestCase):
         path = "/auth/invitations"
 
         def headers(route, payload):
-            token = self.client.post(route, json=payload).json()["token"]
-            return {"Authorization": "Bearer " + token}
+            return self.session_headers(self.client.post(route, json=payload))
 
         owner = headers("/auth/signup", dict(self.signup, email="boss@example.org", industry_code="BOSS"))
         other = headers("/auth/signup", dict(self.signup, email="other@example.org", industry_code="OTHER"))

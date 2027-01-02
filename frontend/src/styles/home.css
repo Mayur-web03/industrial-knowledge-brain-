@@ -1269,3 +1269,25 @@ html {
     scroll-behavior: auto !important;
   }
 }
+.home section[id] { scroll-margin-top: 84px; }
+.home-example, .home-security {
+  background: #15181b;
+  border-left: 3px solid #ff6a1a;
+  padding: clamp(20px, 4vw, 42px);
+  text-align: left;
+  line-height: 1.6;
+}
+.home-example { margin-bottom: 24px; }
+.home-example strong { color: #ff914d; font-family: "IBM Plex Mono", monospace; }
+.home-example ol { padding-left: 20px; margin-top: 12px; }
+.home-example li::marker { color: #34c3d9; }
+.home-feature-card svg { margin-bottom: 16px; }
+.home-security { width: min(1040px, 90%); margin: 0 auto 64px; border-color: #34c3d9; }
+.home-security dl { display: grid; grid-template-columns: 1fr 3fr; gap: 22px; margin-top: 24px; }
+.home-security dt { font-weight: 600; color: #34c3d9; }
+.home-security dd { margin: 0; color: #c5cdd1; }
+@media (max-width: 650px) {
+  .home-security dl { grid-template-columns: 1fr; gap: 6px; }
+  .home-security dd { margin-bottom: 14px; }
+  .home-security .home-section-title { font-size: 27px; }
+}

@@ -14,9 +14,12 @@ from typing import List, Literal
 
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from pydantic import BaseModel, Field
 from auth.limits import limit
+from auth.browser import BrowserSecurity, FRONTEND_ORIGIN
 
 
 from database import Base, engine
@@ -46,23 +49,23 @@ async def lifespan(application):
 
 app = FastAPI(title="Industrial Nexus API", lifespan=lifespan)
 
-# ---------- FIXED CORS CONFIGURATION ----------
-# allow_credentials=True ke saath wildcard '*' invalid hota hai.
-# Isliye explicit frontend origins yahan list karo â€” jitne bhi domains se
-# is backend ko call kiya ja raha hai, sab yahan hone chahiye.
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # FastAPI validation details can contain the original password or reset link.
+    if request.url.path.startswith("/auth/"):
+        return JSONResponse({"detail": "Check the account details and try again."}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
+
+
+app.add_middleware(BrowserSecurity)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://industrial-knowledge-brain.vercel.app",
-        "https://industrial-knowledge-brain-git-main-mayur-web03s-projects.vercel.app",
-        "http://localhost:5173",
-        "https://gmailpdfreader-production.up.railway.app",
-        # ðŸ‘‡ jo bhi actual URL browser address bar mein dikh raha hai jab tum
-        # app use kar rahe ho, wahi yahan hona chahiye â€” copy-paste karke daal do
-    ],
+    allow_origins=[FRONTEND_ORIGIN],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "PUT", "PATCH"],
+    allow_headers=["Content-Type", "X-Nexus-Request"],
+    expose_headers=["Retry-After"],
 )
 app.include_router(auth_router)
 

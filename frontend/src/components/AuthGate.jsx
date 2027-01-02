@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import "../styles/auth.css";
 
-const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
+import { API_BASE_URL, apiFetch, currentUser } from "../session";
 const videoSrc = "/hero-video.mp4"; 
 
 export default function AuthGate({ onAuthSuccess, onBack }) {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const [token, setToken] = useState(() => params.get("invite") || params.get("reset"));
-  const [mode, setMode] = useState(() => params.get("invite") ? "invite" : token ? "reset" : "login");
+  const [mode, setMode] = useState(() => params.get("invite") ? "invite" : token ? "reset" : new URLSearchParams(window.location.search).get("mode") === "signup" ? "signup" : "login");
   const [confirmation, setConfirmation] = useState("");
   const [notice, setNotice] = useState("");
   useEffect(() => {
@@ -61,7 +61,7 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
         reset: { token, password },
       }[mode];
 
-      const res = await fetch(API_BASE + endpoint, {
+      const res = await apiFetch(API_BASE_URL + endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -75,7 +75,11 @@ export default function AuthGate({ onAuthSuccess, onBack }) {
         setNotice(data.message);
         return;
       }
-      onAuthSuccess(data);
+      const user = await currentUser(AbortSignal.timeout(15000));
+      if (!user || user.user_id !== data.user_id) {
+        throw new Error("Session cookie unavailable. Check browser cookies and try signing in again.");
+      }
+      onAuthSuccess(user);
     } catch (err) {
       setError(err.message);
     } finally {

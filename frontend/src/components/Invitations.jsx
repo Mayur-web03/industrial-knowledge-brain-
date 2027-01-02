@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { UserPlus, X } from "lucide-react";
 import "./invitations.css";
 
-const base = (import.meta.env.VITE_API_BASE || "http://localhost:8000").replace(/\/+$/, "");
+import { API_BASE_URL, apiFetch } from "../session";
 
 async function request(path, email) {
-  const response = await fetch(base + "/auth/" + path, {
+  const response = await apiFetch(API_BASE_URL + "/auth/" + path, {
     method: email ? "POST" : "GET",
-    headers: { Authorization: "Bearer " + localStorage.getItem("ikb-token"), "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: email ? JSON.stringify({ email }) : undefined,
   });
   const data = await response.json();

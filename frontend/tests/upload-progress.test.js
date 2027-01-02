@@ -7,8 +7,9 @@ test("transfer receipt remains pending until indexing completes", async t => {
   class Request {
     upload = {};
     open(method, url) { assert.equal(url, "/uploads"); }
-    setRequestHeader(key, value) { assert.equal(value, "Bearer demo"); }
+    setRequestHeader(key, value) { assert.equal(key, "X-Nexus-Request"); assert.equal(value, "1"); }
     send(form) {
+      assert.equal(this.withCredentials, true);
       assert.equal(form.get("files").name, "a.pdf");
       this.upload.onprogress({lengthComputable:true, loaded:1, total:4});
       this.status = 202;
@@ -20,7 +21,7 @@ test("transfer receipt remains pending until indexing completes", async t => {
   globalThis.XMLHttpRequest = Request;
   t.after(() => { delete globalThis.XMLHttpRequest; });
   const response = await transfer("/uploads", [new File(["a"],"a.pdf")],
-    {Authorization:"Bearer demo"}, () => {}, n => events.push(n));
+    {"X-Nexus-Request":"1"}, () => {}, n => events.push(n));
   assert.deepEqual(events, [25]);
   assert.ok(pending(response.results[0]));
   assert.ok(pending({status:"running"}));

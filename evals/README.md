@@ -13,7 +13,7 @@ The offline check verifies the reference facts in the six IND0001 PDFs and ranks
 
 The rerank command uses the production ranking function on all six full reports with identical vector similarity. This isolates term weighting, identifier normalization and filename matches. The test does not measure embedding recall, chunk selection on real vectors, or answer accuracy. Retain a separate held-out set before making production quality claims. CI stores scores for 14 days.
 
-For a live evaluation, index the six samples in an isolated test workspace, start the API on 127.0.0.1 port 8000, and supply its bearer token through NEXUS_TOKEN. Run `python evals/run.py --live`. This calls the configured model provider and may incur charges. Keep tokens out of version control. Fact matches and refusal phrases are heuristics. Review for incorrect attribution, contradictions and unsupported claims manually.
+For a live evaluation, index the six samples in an isolated test workspace, start the API on 127.0.0.1 port 8000, and supply its disposable local test session cookie value (__Host-nexus) through NEXUS_TOKEN. Run `python evals/run.py --live`. This calls the configured model provider and may incur charges. Keep tokens out of version control. Fact matches and refusal phrases are heuristics. Review for incorrect attribution, contradictions and unsupported claims manually.
 
 ## Optional Redis
 

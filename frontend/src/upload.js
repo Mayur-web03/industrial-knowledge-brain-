@@ -5,7 +5,7 @@ export async function postFiles(url, files, headers, checkAuth, timeout = 120000
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(url, {
-      method: "POST", headers, body: form, signal: controller.signal,
+      method: "POST", credentials: "include", headers, body: form, signal: controller.signal,
     });
     checkAuth(response);
     const data = await response.json().catch(() => null);
@@ -45,6 +45,7 @@ export function transfer(url, files, headers, checkAuth, onProgress, idleMs = 12
     for (const file of files) form.append("files", file);
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
+    xhr.withCredentials = true;
     for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
     xhr.responseType = "json";
     let timer;

@@ -1,8 +1,12 @@
-// Sessions ab har logged-in user (email) ke hisaab se alag store honge
+// Scope chat history to the identity verified for this tab.
+let scope;
+export function setChatScope(email) {
+  scope = email;
+}
+
 function getScopeKey() {
-  const email = localStorage.getItem("ikb-user-email");
-  const industryCode = localStorage.getItem("ikb-industry-code");
-  return email || industryCode || "guest";
+  if (!scope) throw new Error("Missing workspace identity");
+  return scope;
 }
 
 function sessionsKey() {

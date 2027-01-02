@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import { streamBrain, checkHealth, fetchFlags, logoutUser } from "./api";
+import { streamBrain, checkHealth, fetchFlags } from "./api";
+import { currentUser, logoutUser } from "./session";
 import {
+  setChatScope,
   loadSessions,
   saveSessions,
   loadActiveSessionId,
@@ -25,7 +27,7 @@ function flagKey(f) {
   return `${f.equipment}|${f.related_incident}`;
 }
 
-function MainApp({ token, industryName, onLogout }) {
+function MainApp({ industryName, onLogout }) {
   const [view, changeView] = useState("overview");
   const [focus, setFocus] = useState("");
   function setView(next, id = "") {
@@ -289,55 +291,65 @@ function MainApp({ token, industryName, onLogout }) {
   );
 }
 
+function WorkspaceRoute() {
+  const navigate = useNavigate();
+  const [user, setUser] = useState(undefined);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = (event) => {
+      if (event.key === "ikb-session-change" || event.persisted) window.location.reload();
+    };
+    window.addEventListener("storage", refresh);
+    window.addEventListener("pageshow", refresh);
+    currentUser(AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]))
+      .then(profile => {
+        if (controller.signal.aborted) return;
+        if (profile) setChatScope(profile.email);
+        setUser(profile);
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => {
+      controller.abort();
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logoutUser();
+      localStorage.setItem("ikb-session-change", String(Date.now()));
+      navigate("/", { replace: true });
+    } catch {
+      window.alert("Sign-out was not confirmed. Please reconnect and retry.");
+    }
+  }, [navigate]);
+
+  if (failed) return <button onClick={() => window.location.reload()}>Session check failed. Retry</button>;
+  if (user === undefined) return <p role="status">Checking your session...</p>;
+  if (!user) return <Navigate to="/auth" replace />;
+  return <MainApp industryName={user.industry_name} onLogout={handleLogout} />;
+}
+
 function AppRoutes() {
   const navigate = useNavigate();
-  const [token, setToken] = useState(() => localStorage.getItem("ikb-token"));
-  const [industryName, setIndustryName] = useState(
-    () => localStorage.getItem("ikb-industry-name") || ""
-  );
-
-  const handleAuthSuccess = useCallback(
-    (data) => {
-      localStorage.setItem("ikb-token", data.token);
-      localStorage.setItem("ikb-industry-code", data.industry_code);
-      localStorage.setItem("ikb-industry-name", data.industry_name || "");
-      // Yeh line critical hai per-user chat isolation ke liye:
-      localStorage.setItem("ikb-user-email", data.email || data.industry_code || "guest");
-      setToken(data.token);
-      setIndustryName(data.industry_name || "");
-      navigate("/chat");
-    },
-    [navigate]
-  );
-
-  const handleLogout = useCallback(() => {
-    logoutUser().then((revoked) => {
-      if (!revoked) window.alert("Signed out on this device. The server could not confirm session revocation.");
-    });
-    setToken(null);
-    setIndustryName("");
-    navigate("/");
-  }, [navigate]);
+  function handleAuthSuccess() {
+    localStorage.setItem("ikb-session-change", String(Date.now()));
+    navigate("/chat", { replace: true });
+  }
 
   return (
     <Routes>
-      <Route path="/" element={<Home onGetStarted={() => navigate("/auth")} />} />
+      <Route path="/" element={<Home onLogin={() => navigate("/auth")} onGetStarted={() => navigate("/auth?mode=signup")} />} />
       <Route
         path="/auth"
         element={
           <AuthGate onAuthSuccess={handleAuthSuccess} onBack={() => navigate("/")} />
         }
       />
-      <Route
-        path="/chat"
-        element={
-          token ? (
-            <MainApp token={token} industryName={industryName} onLogout={handleLogout} />
-          ) : (
-            <Navigate to="/auth" replace />
-          )
-        }
-      />
+      <Route path="/chat" element={<WorkspaceRoute />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

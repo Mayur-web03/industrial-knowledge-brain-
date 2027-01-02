@@ -7,10 +7,11 @@ const file = new File(["%PDF"], "pump.pdf", { type: "application/pdf" });
 test("sends the PDF with credentials and returns the index result", async t => {
   t.mock.method(globalThis, "fetch", async (_, options) => {
     assert.equal(options.body.get("files").name, file.name);
-    assert.equal(options.headers.Authorization, "Bearer sample");
+    assert.equal(options.credentials, "include");
+    assert.equal(options.headers["X-Nexus-Request"], "1");
     return Response.json({ results: [{ filename: file.name, status: "indexed" }] });
   });
-  const result = await postFiles("/upload", [file], { Authorization: "Bearer sample" }, () => {});
+  const result = await postFiles("/upload", [file], { "X-Nexus-Request": "1" }, () => {});
   assert.equal(result.results[0].status, "indexed");
 });
 

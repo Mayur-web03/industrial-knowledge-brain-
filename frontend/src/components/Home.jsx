@@ -1,7 +1,8 @@
+import { Files, Network, Search, Wrench, TriangleAlert, ClipboardCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import "../styles/home.css";
 
-export default function Home({ onGetStarted }) {
+export default function Home({ onLogin, onGetStarted }) {
   const videoSrc = "/hero-video.mp4";
 
   const [navScrolled, setNavScrolled] = useState(false);
@@ -12,7 +13,7 @@ export default function Home({ onGetStarted }) {
 
   // ---- Navbar shrink + active-section scroll-spy + progress + back-to-top ----
   useEffect(() => {
-    const sectionIds = ["features", "pricing", "faq", "contact"];
+    const sectionIds = ["features", "security", "pricing", "faq"];
 
     function handleScroll() {
       setNavScrolled(window.scrollY > 40);
@@ -69,8 +70,8 @@ export default function Home({ onGetStarted }) {
     setMobileMenuOpen(false);
   }
 
-  // ---- Watch Explainer -> scroll to Features section ----
-  function handleWatchExplainer() {
+  // ---- How it works -> scroll to Features section ----
+  function showWorkflow() {
     scrollToSection("features");
   }
 
@@ -105,31 +106,20 @@ export default function Home({ onGetStarted }) {
 
   // ---- FAQ State & Data ----
   const [openFaq, setOpenFaq] = useState(null);
+  const features = [
+    [Files, "Document library", "Upload PDF, DOCX and TXT files. Track processing and open the original records for review."],
+    [Network, "Asset connections", "Explore the knowledge graph to see which equipment, procedures and incidents appear together."],
+    [Search, "Questions and sources", "Ask about a specific asset in plain English. Follow citations to check the evidence behind an answer."],
+    [Wrench, "Maintenance history", "Review work recorded for an asset and look for recurring issues across reports."],
+    [TriangleAlert, "Risk and lessons", "Investigate flags linked to past incidents and review lessons from earlier failures."],
+    [ClipboardCheck, "Compliance review", "Compare procedure requirements with available inspection records. Follow up on missing evidence."],
+  ];
   const faqs = [
-    {
-      q: "How is this different from just using ChatGPT on my documents?",
-      a: "ChatGPT reads one document at a time with no memory of how it connects to others. Industrial Nexus builds a knowledge graph across every document you upload — so it can tell you that Pump-104's vibration issue is related to the Boiler-3 incident from six months ago, something a plain chatbot has no way of knowing.",
-    },
-    {
-      q: "Does Industrial Nexus handle proprietary blueprints and confidential reports?",
-      a: "Yes. Every industry gets its own isolated workspace — your documents, knowledge graph, and chat history are never shared across accounts. Data stays scoped to your industry ID from upload to query.",
-    },
-    {
-      q: "What file formats can I upload?",
-      a: "PDF, DOCX, and TXT are supported today. Maintenance reports, inspection logs, safety procedures, and regulatory guidelines all work well — anything with structured or semi-structured text.",
-    },
-    {
-      q: "Can it flag equipment that might need attention before something fails?",
-      a: "Yes — the Risk Flagging feature scans the knowledge graph for equipment connected (within 2 hops) to a past incident, and the Cascading Risk Simulator shows what else would be affected if a given piece of equipment failed.",
-    },
-    {
-      q: "Do I need to be technical to use this?",
-      a: "No. If you can type a question in plain English, you can use it. Upload documents through drag-and-drop, then ask questions the same way you'd ask a colleague.",
-    },
-    {
-      q: "Can I upload documents via email as well?",
-      a: "Yes — each industry gets a unique email address. Simply forward a PDF report to that address, and it will be automatically extracted and added to the knowledge graph without needing manual chat uploads.",
-    },
+    { q: "How do I get started?", a: "Create a workspace with your email, password, industry name and a unique code. If a colleague invited you, use the invitation link to join their workspace." },
+    { q: "Which documents can I upload?", a: "Use PDF, DOCX or TXT files. Start with a manual and a recent service report that refer to the same equipment tag." },
+    { q: "What does a risk flag mean?", a: "A flag points to a connection worth investigating. Check the original report and current plant conditions with your team before drawing conclusions." },
+    { q: "Does missing evidence mean an inspection was missed?", a: "The record may be missing from the workspace or use a different asset tag. Check your inspection register and add any missing reports." },
+    { q: "How do I reset my password?", a: "Select Forgot password on the sign-in screen and enter your account email. If reset email is configured, follow the link to choose a new password." },
   ];
 
   return (
@@ -170,11 +160,11 @@ export default function Home({ onGetStarted }) {
           <a href="#features" onClick={(e) => handleNavClick(e, "features")} className={activeSection === "features" ? "nav-active" : ""}>Features</a>
           <a href="#pricing" onClick={(e) => handleNavClick(e, "pricing")} className={activeSection === "pricing" ? "nav-active" : ""}>Pricing</a>
           <a href="#faq" onClick={(e) => handleNavClick(e, "faq")} className={activeSection === "faq" ? "nav-active" : ""}>FAQ</a>
-          <a href="#contact" onClick={(e) => handleNavClick(e, "contact")} className={activeSection === "contact" ? "nav-active" : ""}>Contact</a>
+          <a href="#security" onClick={(e) => handleNavClick(e, "security")} className={activeSection === "security" ? "nav-active" : ""}>Security</a>
         </div>
 
         <div className="home-nav-actions">
-          <button className="btn-ghost" onClick={onGetStarted}>Login</button>
+          <button className="btn-ghost" onClick={onLogin}>Login</button>
           <button className="btn-primary" onClick={onGetStarted}>Get Started</button>
         </div>
 
@@ -198,9 +188,9 @@ export default function Home({ onGetStarted }) {
         <a href="#features" onClick={(e) => handleNavClick(e, "features")} className={activeSection === "features" ? "nav-active" : ""}>Features</a>
         <a href="#pricing" onClick={(e) => handleNavClick(e, "pricing")} className={activeSection === "pricing" ? "nav-active" : ""}>Pricing</a>
         <a href="#faq" onClick={(e) => handleNavClick(e, "faq")} className={activeSection === "faq" ? "nav-active" : ""}>FAQ</a>
-        <a href="#contact" onClick={(e) => handleNavClick(e, "contact")} className={activeSection === "contact" ? "nav-active" : ""}>Contact</a>
+        <a href="#security" onClick={(e) => handleNavClick(e, "security")} className={activeSection === "security" ? "nav-active" : ""}>Security</a>
         <div className="home-mobile-menu-actions">
-          <button className="btn-ghost" onClick={() => { setMobileMenuOpen(false); onGetStarted(); }}>Login</button>
+          <button className="btn-ghost" onClick={() => { setMobileMenuOpen(false); onLogin(); }}>Login</button>
           <button className="btn-primary" onClick={() => { setMobileMenuOpen(false); onGetStarted(); }}>Get Started</button>
         </div>
       </div>
@@ -226,29 +216,28 @@ export default function Home({ onGetStarted }) {
 
         <div className="hero-hud hero-hud-left">
           <span className="hero-hud-dot" />
-          <span>SYSTEM ONLINE</span>
+          <span>PLANT RECORDS</span>
         </div>
         <div className="hero-hud hero-hud-right">
           <span className="hero-hud-dot" />
-          <span>GRAPH ENGINE ACTIVE</span>
+          <span>EVIDENCE REVIEW</span>
         </div>
 
         <div className="home-hero-content">
-          <span className="home-hero-badge">Industrial Intelligence, Reimagined</span>
+          <span className="home-hero-badge">For maintenance and reliability teams</span>
           <h1 className="home-hero-title">
-            Turn scattered plant documents into <span className="home-hero-title-accent">cross-referenced knowledge</span>
+            Find the history behind <span className="home-hero-title-accent">every asset</span>
           </h1>
           <p className="home-hero-sub">
-            Industrial Nexus reads your manuals, reports, and procedures — then connects them
-            into a living knowledge graph your team can actually query.
+            Search manuals, maintenance logs and incident reports together. Ask a question about a pump or valve, then check the source before planning work.
           </p>
 
           <div className="home-hero-actions">
             <button className="btn-primary btn-lg" onClick={onGetStarted}>
-              Try Live Demo
+              Create workspace
             </button>
-            <button className="btn-glass btn-lg" onClick={handleWatchExplainer}>
-              <span className="btn-play-icon">▶</span> Watch Explainer
+            <button className="btn-glass btn-lg" onClick={showWorkflow}>
+              <span className="btn-play-icon">↓</span> How it works
             </button>
           </div>
         </div>
@@ -281,50 +270,38 @@ export default function Home({ onGetStarted }) {
       <section id="features" className="home-features" ref={addRevealRef}>
         <span className="home-section-watermark">01</span>
         <span className="home-section-eyebrow">// Capabilities</span>
-        <h2 className="home-section-title">Built for engineering teams</h2>
-        <p className="home-section-sub">
-          Six capabilities working together — not separate tools.
-        </p>
-
-        <div className="home-features-grid">
-          <div className="home-feature-card">
-            <span className="home-feature-index">Feature 01</span>
-            <span className="home-feature-icon">🕸</span>
-            <h3>Knowledge Graph</h3>
-            <p>Every equipment, incident, and procedure auto-linked across every document you upload.</p>
-          </div>
-          <div className="home-feature-card">
-            <span className="home-feature-index">Feature 02</span>
-            <span className="home-feature-icon">💬</span>
-            <h3>Grounded Chat</h3>
-            <p>Ask questions in plain English — answers cite the exact source document, every time.</p>
-          </div>
-          <div className="home-feature-card">
-            <span className="home-feature-index">Feature 03</span>
-            <span className="home-feature-icon">⚠</span>
-            <h3>Risk Flagging</h3>
-            <p>Equipment silently connected to past incidents gets surfaced before it becomes a problem.</p>
-          </div>
-          <div className="home-feature-card">
-            <span className="home-feature-index">Feature 04</span>
-            <span className="home-feature-icon">⚖</span>
-            <h3>Compliance Gaps</h3>
-            <p>Finds equipment linked to a procedure with no matching inspection record on file.</p>
-          </div>
-          <div className="home-feature-card home-feature-card-new">
-            <span className="home-feature-new-badge">NEW</span>
-            <span className="home-feature-index">Feature 05</span>
-            <span className="home-feature-icon">📧</span>
-            <h3>Email Auto-Import</h3>
-            <p>Forward a report to your industry's dedicated inbox — it's extracted and added automatically.</p>
-          </div>
-          <div className="home-feature-card">
-            <span className="home-feature-index">Feature 06</span>
-            <span className="home-feature-icon">📊</span>
-            <h3>Audit Trails</h3>
-            <p>Complete traceability and logs for every query, document update, and graph extraction.</p>
-          </div>
+        <h2 className="home-section-title">From plant records to a maintenance review</h2>
+        <p className="home-section-sub">Follow one equipment tag across documents, work history and incident reports.</p>
+        <div className="home-example">
+          <strong>Example · PUMP-104</strong>
+          <ol>
+            <li>Upload the pump manual and two service reports.</li>
+            <li>Ask “When did the team last report vibration on PUMP-104?”</li>
+            <li>Open the cited report and compare its findings with the maintenance history.</li>
+          </ol>
         </div>
+        <div className="home-features-grid">
+          {features.map(([Icon, title, description]) => (
+            <article className="home-feature-card" key={title}>
+              <Icon size={26} color="#34c3d9" aria-hidden="true" />
+              <h3>{title}</h3>
+              <p>{description}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="security" className="home-security">
+        <span className="home-section-eyebrow">// Account security</span>
+        <h2 className="home-section-title">How sign-in works</h2>
+        <dl>
+          <dt>Passwords</dt>
+          <dd>Choose at least 12 characters, up to 72 UTF-8 bytes. The server stores a salted bcrypt hash and checks your password against it when you sign in.</dd>
+          <dt>Browser sessions</dt>
+          <dd>Your browser keeps a Secure, HttpOnly sign-in cookie for up to eight hours. Chat history stays on this device after sign-out. Sign out when you finish on a shared device.</dd>
+          <dt>Team access</dt>
+          <dd>Workspace owners can invite colleagues by email. Each member signs in with their own account.</dd>
+        </dl>
       </section>
 
       {/* ===== Pricing ===== */}
@@ -371,7 +348,7 @@ export default function Home({ onGetStarted }) {
               <li>On-prem / private deployment</li>
               <li>Dedicated success manager</li>
             </ul>
-            <button className="btn-glass pricing-btn" onClick={onGetStarted}>Talk to Us</button>
+            <button className="btn-glass pricing-btn" onClick={onGetStarted}>Create workspace</button>
           </div>
         </div>
       </section>
@@ -385,7 +362,7 @@ export default function Home({ onGetStarted }) {
         <div className="home-faq-list">
           {faqs.map((item, i) => (
             <div key={i} className={`home-faq-item ${openFaq === i ? "open" : ""}`}>
-              <button className="home-faq-question" onClick={() => setOpenFaq(openFaq === i ? null : i)}>
+              <button aria-expanded={openFaq === i} className="home-faq-question" onClick={() => setOpenFaq(openFaq === i ? null : i)}>
                 <span>{item.q}</span>
                 <span className="home-faq-icon">{openFaq === i ? "−" : "+"}</span>
               </button>
@@ -400,7 +377,7 @@ export default function Home({ onGetStarted }) {
       {/* ===== CTA band ===== */}
       <section className="home-cta-band" ref={addRevealRef}>
         <h2>Ready to see it on your own documents?</h2>
-        <p>Create your industry workspace in under a minute.</p>
+        <p>Start with one asset and its latest service report.</p>
         <button className="btn-primary btn-lg" onClick={onGetStarted}>Get Started — It's Free</button>
       </section>
 
@@ -438,8 +415,8 @@ export default function Home({ onGetStarted }) {
         </div>
 
         <div className="home-footer-col">
-          <h4>Company</h4>
-          <a href="#contact" onClick={(e) => handleNavClick(e, "contact")}>Contact</a>
+          <h4>Account</h4>
+          <a href="#security" onClick={(e) => handleNavClick(e, "security")}>Security</a>
         </div>
 
         <p className="home-footer-copy">© 2026 Industrial Nexus. Built for Industry 4.0.</p>

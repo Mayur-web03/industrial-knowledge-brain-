@@ -73,7 +73,15 @@ Test with Python 3.12 using the lightweight dependency list in .github/workflows
 
 ## Sessions and limits
 
-Roll out API and UI together. Existing tokens are invalidated on upgrade. The API creates login_sessions at startup and requires the same persistent database and JWT_SECRET on every replica. Sessions expire after eight hours. Successful POST /auth/logout revokes only the current session. A failed network request clears local login state but cannot revoke the remote session.
+Roll out API and UI together. Existing tokens are invalidated on upgrade. The API creates login_sessions at startup and requires the same persistent database and JWT_SECRET on every replica. Sessions expire after eight hours. Successful POST /auth/logout revokes only the current session. If logout fails, the UI warns the user to retry. Password reset revokes all sessions for that user.
+
+### Vercel frontend and Render API
+
+1. On Render set FRONTEND_ORIGIN and RECOVERY_ORIGIN to https://industrial-knowledge-brain.vercel.app for the existing deployment. Use the exact HTTPS frontend origin without a path. Keep JWT_SECRET and DATABASE_URL on Render only.
+2. Use frontend as the Vercel project root. The production build uses /api. The first rewrite in frontend/vercel.json forwards it to https://industrial-nexsus.onrender.com before the SPA fallback. Verify ownership of the configured destination before deployment. Change it when switching backends. VITE_API_BASE applies to local development only.
+3. Preserve Origin, Cookie, X-Nexus-Request and Set-Cookie through the proxy. Disable caching and redact credentials and request bodies in proxy logs. Writes including login require the exact frontend Origin and X-Nexus-Request set to 1. Legacy Authorization headers no longer authenticate.
+4. On the production frontend verify a disposable login sets __Host-nexus with HttpOnly, Secure, SameSite=Strict, Path=/ and no Domain. Verify /api/auth/me after reload, file upload, streamed chat, logout and a subsequent 401. Check the proxy timeout and upload limits. Preview origins are intentionally excluded.
+5. For local development use http://localhost:5173 and http://localhost:8000 with FRONTEND_ORIGIN=http://localhost:5173. Use a browser supporting Secure cookies on localhost. Never disable the Secure flag. Chat history persists in local storage, so use separate browser profiles on shared machines.
 
 Per fixed minute, login allows 20 attempts per client IP and 8 per email, signup 5 per IP. Authenticated limits are 20 questions, 6 upload requests and 2 graph rebuilds per user. Successful calls count too. Clients should respect Retry-After on 429. Configure trusted proxy handling so request.client.host reflects the client. Do not trust arbitrary forwarding headers.
 
