@@ -1,16 +1,20 @@
-# React + Vite
+# Industrial Nexus frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 18, TypeScript and Vite. Use Node 24 with npm, matching CI.
 
-Currently, two official plugins are available:
+## Local development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Run `npm ci` followed by `npm run dev`. Open http://localhost:5173.
+The local API defaults to http://localhost:8000. Use `VITE_API_BASE` only
+for development. Production calls the same-origin `/api` rewrite in
+`vercel.json`. See [deployment notes](../docs/backend-rollout.md) for cookie settings.
 
-## React Compiler
+## Verification
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- `npm run typecheck` checks application code, tests and configuration in strict mode.
+- `npm test` runs the TypeScript tests with Node's built-in runner.
+- `npm run build` checks types and generates the production bundle in `dist/`.
+- `npm run lint` runs ESLint with TypeScript and React rules.
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The app starts in `src/main.tsx`. Shared API and component types live in
+`src/types.ts`. Keep Node test imports explicit with the `.ts` extension.
