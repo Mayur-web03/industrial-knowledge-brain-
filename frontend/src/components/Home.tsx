@@ -82,7 +82,6 @@ export default function Home({ onLogin, onGetStarted }: {onLogin: () => void; on
 
   // ---- Scroll-Reveal Logic ----
   const revealRefs = useRef<HTMLElement[]>([]);
-  revealRefs.current = [];
 
   function addRevealRef(el: HTMLElement | null) {
     if (el && !revealRefs.current.includes(el)) revealRefs.current.push(el);

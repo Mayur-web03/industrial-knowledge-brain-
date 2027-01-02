@@ -1,27 +1,30 @@
 import type { UploadJob } from "../types";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { getUploads } from "../api";
 import { pending, jobLabel } from "../upload";
 
 export default function UploadProgress({ batch, refresh }: {batch: UploadJob[]; refresh: () => Promise<void>}) {
-  const [jobs, setJobs] = useState<UploadJob[]>([]);
+  const [snapshot, setSnapshot] = useState({ batch, jobs: batch });
   const [offline, setOffline] = useState(false);
-  const reload = useRef(refresh);
-  reload.current = refresh;
+  // Keep new receipts visible until this batch has a server snapshot.
+  if (snapshot.batch !== batch) {
+    const older = snapshot.jobs.filter(job => !batch.some(item => item.id === job.id));
+    setSnapshot({ batch, jobs: [...batch, ...older] });
+  }
+  const { jobs } = snapshot;
 
   useEffect(() => {
     let stopped = false, timer: ReturnType<typeof setTimeout>;
     let previous = batch;
-    if (batch.length) setJobs(old => [...batch, ...old.filter(j => !batch.some(b => b.id === j.id))]);
     async function poll() {
       try {
         const next = await getUploads();
         if (stopped) return;
         setOffline(false);
-        setJobs(next);
+        setSnapshot({ batch, jobs: next });
         const finished = next.some(j => !pending(j) &&
           previous.some(p => p.id === j.id && pending(p)));
-        if (finished) void reload.current();
+        if (finished) void refresh();
         previous = next;
         if (next.some(pending)) timer = setTimeout(poll, 2500);
       } catch {
@@ -32,7 +35,7 @@ export default function UploadProgress({ batch, refresh }: {batch: UploadJob[]; 
     }
     poll();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [batch]);
+  }, [batch, refresh]);
 
   const rows = jobs.length ? jobs : batch;
   if (!rows.length && !offline) return null;

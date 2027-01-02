@@ -24,7 +24,7 @@ export default function Workspace({ view, focus, go, updateFlags, industryName }
   const [error,setError] = useState("");
   const [loading,setLoading] = useState(true);
   const [file,setFile] = useState<Citation | null>(null);
-  const seq = useRef(0);
+  const latestRequest = useRef<symbol | null>(null);
   const operations = ["maintenance","analysis","compliance","lessons"].includes(view);
   const [entries,setEntries] = useState<JournalEntry[]>([]);
   const [busy,setBusy] = useState(false);
@@ -38,25 +38,34 @@ export default function Workspace({ view, focus, go, updateFlags, industryName }
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
-  const refresh = useCallback(async () => {
-    const id = ++seq.current;
-    setLoading(true); setError("");
-    try {
-      const [graph, records, flags, journal] = await Promise.all([
-        fetchGraph(), fetchDocuments(), fetchFlags(), operations ? fetchJournal() : [],
-      ]);
-      if (id !== seq.current) return;
+  const load = useCallback(() => {
+    const id = Symbol();
+    latestRequest.current = id;
+    return Promise.all([
+      fetchGraph(), fetchDocuments(), fetchFlags(), operations ? fetchJournal() : [],
+    ]).then(([graph, records, flags, journal]) => {
+      if (id !== latestRequest.current) return;
       setEntries(journal);
       setData(workspace(graph, records.documents, flags.flags));
       updateFlags(flags);
-    } catch {
-      if (id === seq.current) setError("Could not refresh workspace data. Try again.");
-    } finally { if (id === seq.current) setLoading(false); }
-  },[updateFlags,operations]);
+    }).catch(() => {
+      if (id === latestRequest.current) setError("Could not refresh workspace data. Try again.");
+    }).finally(() => {
+      if (id === latestRequest.current) setLoading(false);
+    });
+  }, [updateFlags, operations]);
+
+  const refresh = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return load();
+  }, [load]);
+
   useEffect(() => {
-    refresh();
-    return () => { seq.current++; };
-  },[refresh]);
+    // Each view mounts with loading=true. Only manual refreshes need to reset it.
+    void load();
+    return () => { latestRequest.current = null; };
+  }, [load]);
   function preview(doc: Pick<PlantDocument,"filename">) {
     if (doc.filename.toLowerCase().endsWith(".pdf")) setFile({ source:doc.filename });
     else downloadRecord(doc.filename).catch(err => setError((err as Error).message));

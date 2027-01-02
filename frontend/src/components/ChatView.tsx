@@ -147,11 +147,15 @@ export default function ChatView({
   setView: NavigateView; sessionTitle?: string;
 }) {
   const [evidence, setEvidence] = useState<Citation | null>(null);
-  useEffect(() => setEvidence(null), [sessionTitle]);
+  const [previousTitle, setPreviousTitle] = useState(sessionTitle);
+  if (previousTitle !== sessionTitle) {
+    setPreviousTitle(sessionTitle);
+    setEvidence(null);
+  }
   const inputRef = useRef<HTMLInputElement>(null);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<VoiceInput | null>(null);
-  const [micSupported, setMicSupported] = useState(true);
+  const micSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   const [attachOpen, setAttachOpen] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<UploadJob | null>(null);
@@ -182,11 +186,6 @@ export default function ChatView({
 
     window.addEventListener("keydown", handleGlobalKeydown);
     return () => window.removeEventListener("keydown", handleGlobalKeydown);
-  }, []);
-
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    setMicSupported(!!SpeechRecognition);
   }, []);
 
   // ---- Close attach menu on outside click ----

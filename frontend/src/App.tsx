@@ -45,12 +45,11 @@ function MainApp({ industryName, onLogout }: { industryName: string; onLogout: (
     const loaded = loadSessions();
     return loaded.length > 0 ? loaded : [createSession()];
   });
-  const [activeSessionId, setActiveSessionId] = useState(() => {
-    const saved = loadActiveSessionId();
-    const loaded = loadSessions();
-    if (saved && loaded.some((s) => s.id === saved)) return saved;
-    return loaded.length > 0 ? loaded[0].id : null;
-  });
+  const [selectedId, setSelectedId] = useState(loadActiveSessionId);
+  // Initial load and deleting the final chat both guarantee a nonempty list.
+  const activeSession = sessions.find(s => s.id === selectedId) ?? sessions[0];
+  const activeSessionId = activeSession.id;
+  const messages = activeSession.messages;
 
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -72,27 +71,12 @@ function MainApp({ industryName, onLogout }: { industryName: string; onLogout: (
   useEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => {
-    if (sessions.length === 0) {
-      const fresh = createSession();
-      setSessions([fresh]);
-      setActiveSessionId(fresh.id);
-      return;
-    }
-    if (!activeSessionId || !sessions.some((s) => s.id === activeSessionId)) {
-      setActiveSessionId(sessions[0].id);
-    }
-  }, [sessions, activeSessionId]);
-
-  useEffect(() => {
     saveSessions(sessions);
   }, [sessions]);
 
   useEffect(() => {
     if (activeSessionId) saveActiveSessionId(activeSessionId);
   }, [activeSessionId]);
-
-  const activeSession = sessions.find((s) => s.id === activeSessionId) || null;
-  const messages = activeSession ? activeSession.messages : [];
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -136,7 +120,7 @@ function MainApp({ industryName, onLogout }: { industryName: string; onLogout: (
     }
   }, [messages, loading, draft]);
 
-  const appendMessageToSession = useCallback((sessionId: string, message: ChatMessage) => {
+  function appendMessageToSession(sessionId: string, message: ChatMessage) {
     setSessions((prev) =>
       prev.map((s) => {
         if (s.id !== sessionId) return s;
@@ -148,51 +132,48 @@ function MainApp({ industryName, onLogout }: { industryName: string; onLogout: (
         return { ...s, messages: updatedMessages, title, updatedAt: Date.now() };
       })
     );
-  }, []);
+  }
 
-  const handleSend = useCallback(
-    async (query: string) => {
-      if (!query.trim() || pending.current || !activeSessionId) return;
-      const sessionId = activeSessionId;
+  async function handleSend(query: string) {
+    if (!query.trim() || pending.current || !activeSessionId) return;
+    const sessionId = activeSessionId;
 
-      appendMessageToSession(sessionId, { role: "user", text: query });
-      setInput("");
-      setLoading(true);
+    appendMessageToSession(sessionId, { role: "user", text: query });
+    setInput("");
+    setLoading(true);
 
-      try {
-        const controller = new AbortController();
-        pending.current = controller;
-        setDraft({ sessionId, text: "" });
-        const data = await streamBrain(query, messages, controller.signal, (event) => {
-          setDraft((last) => ({
-            sessionId, text: (last?.text || "") + (event.text || ""),
-            checking: event.type === "checking",
-          }));
-        });
-        appendMessageToSession(sessionId, {
-          role: "assistant",
-          text: data.answer,
-          sources: data.sources,
-          citations: data.citations,
-          confidence: data.confidence,
-          confidenceReason: data.confidence_reason,
-          compliance_gaps: data.compliance_gaps,
-        });
-        setBackendOnline(true);
+    try {
+      const controller = new AbortController();
+      pending.current = controller;
+      setDraft({ sessionId, text: "" });
+      const data = await streamBrain(query, messages, controller.signal, (event) => {
+        setDraft((last) => ({
+          sessionId, text: (last?.text || "") + (event.text || ""),
+          checking: event.type === "checking",
+        }));
+      });
+      appendMessageToSession(sessionId, {
+        role: "assistant",
+        text: data.answer,
+        sources: data.sources,
+        citations: data.citations,
+        confidence: data.confidence,
+        confidenceReason: data.confidence_reason,
+        compliance_gaps: data.compliance_gaps,
+      });
+      setBackendOnline(true);
 
-      } catch (err) {
-        appendMessageToSession(sessionId, {
-          role: "assistant", error: true,
-          text: (err as Error).name === "AbortError" ? "Response stopped." : (err as Error).message,
-        });
-      } finally {
-        pending.current = null;
-        setDraft(null);
-        setLoading(false);
-      }
-    },
-    [messages, activeSessionId, appendMessageToSession]
-  );
+    } catch (err) {
+      appendMessageToSession(sessionId, {
+        role: "assistant", error: true,
+        text: (err as Error).name === "AbortError" ? "Response stopped." : (err as Error).message,
+      });
+    } finally {
+      pending.current = null;
+      setDraft(null);
+      setLoading(false);
+    }
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -206,31 +187,25 @@ function MainApp({ industryName, onLogout }: { industryName: string; onLogout: (
   function handleNewChat() {
     const fresh = createSession();
     setSessions((prev) => [fresh, ...prev]);
-    setActiveSessionId(fresh.id);
+    setSelectedId(fresh.id);
     setInput("");
     changeView("chat");
   }
 
   function handleSwitchSession(id: string) {
-    setActiveSessionId(id);
+    setSelectedId(id);
     setInput("");
     changeView("chat");
   }
 
   function handleDeleteSession(id: string) {
     if (draft?.sessionId === id) pending.current?.abort();
-    setSessions((prev) => {
-      const remaining = prev.filter((s) => s.id !== id);
-      if (remaining.length === 0) {
-        const fresh = createSession();
-        setActiveSessionId(fresh.id);
-        return [fresh];
-      }
-      if (id === activeSessionId) {
-        setActiveSessionId(remaining[0].id);
-      }
-      return remaining;
-    });
+    if (sessions.length === 1) {
+      setSessions([createSession()]);
+    } else {
+      setSessions(prev => prev.filter(s => s.id !== id));
+    }
+    if (id === activeSessionId) setSelectedId(null);
   }
 
   function handleDismissFlags() {
@@ -280,7 +255,7 @@ function MainApp({ industryName, onLogout }: { industryName: string; onLogout: (
             handleSend={handleSend}
             handleSubmit={handleSubmit}
             setView={setView}
-            sessionTitle={activeSession?.title}
+            sessionTitle={activeSession.title}
           />
         )}
         {WORKSPACE_VIEWS.includes(view) &&

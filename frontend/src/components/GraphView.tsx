@@ -49,6 +49,65 @@ function estimateLabelHalfWidth(id: string) {
   return (shown.length * 5.6) / 2;
 }
 
+function buildLayout(graph: PlantGraph): GraphLayout {
+  const nodes = (graph.nodes || []).map((n) => ({ ...n })) as PositionedNode[];
+  const { edges: rawEdges, neighbors } = workspace(graph, [], []);
+  const links: GraphLink[] = rawEdges.map((e) => ({
+    source: e.source,
+    target: e.target,
+    relation: e.relation || e.type || "related",
+    evidence: e.source_doc,
+  }));
+
+  const simWidth = 1200;
+  const simHeight = 1200;
+
+  const simulation = d3
+    .forceSimulation(nodes)
+    .force("link", d3.forceLink<PositionedNode, GraphLink>(links).id((d) => d.id).distance(115).strength(0.5))
+    .force("charge", d3.forceManyBody().strength(-320))
+    .force("center", d3.forceCenter(simWidth / 2, simHeight / 2))
+    .force("collide", d3.forceCollide(52))
+    .stop();
+
+  for (let i = 0; i < 400; i++) simulation.tick();
+
+  // Orient the longer axis horizontally to use the available landscape canvas.
+  const xs = d3.extent(nodes, n => n.x);
+  const ys = d3.extent(nodes, n => n.y);
+  if (ys[1]! - ys[0]! > xs[1]! - xs[0]!) {
+    for (const n of nodes) [n.x,n.y] = [n.y,n.x];
+  }
+  const pad = 36;
+  const NODE_MAX_RADIUS = 22;
+  const LABEL_Y_OFFSET = 28;
+  const LABEL_HEIGHT = 14;
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+
+  nodes.forEach((n) => {
+    const halfLabel = estimateLabelHalfWidth(n.id);
+    const left = n.x - Math.max(NODE_MAX_RADIUS, halfLabel);
+    const right = n.x + Math.max(NODE_MAX_RADIUS, halfLabel);
+    const top = n.y - NODE_MAX_RADIUS;
+    const bottom = n.y + LABEL_Y_OFFSET + LABEL_HEIGHT;
+
+    if (left < minX) minX = left;
+    if (right > maxX) maxX = right;
+    if (top < minY) minY = top;
+    if (bottom > maxY) maxY = bottom;
+  });
+
+  minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+
+  return {
+    nodes,
+    neighbors,
+    links,
+    viewBox: `${minX} ${minY} ${maxX - minX} ${maxY - minY}`,
+  };
+}
+
 export default function GraphView({ focus, go }: {focus: string; go: NavigateView}) {
   const [filter,setFilter] = useState("");
   const [type,setType] = useState("");
@@ -56,7 +115,6 @@ export default function GraphView({ focus, go }: {focus: string; go: NavigateVie
   const [pdf,setPdf] = useState<Citation | null>(null);
   const zoomRef = useRef<d3.ZoomBehavior<SVGSVGElement,unknown> | null>(null);
   const request = useRef(0);
-  const [graph, setGraph] = useState<PlantGraph | null>(null);
   const [flaggedIds, setFlaggedIds] = useState(new Set<string>());
   const [error, setError] = useState<string | null>(null);
   const [layout, setLayout] = useState<GraphLayout | null>(null);
@@ -73,9 +131,10 @@ export default function GraphView({ focus, go }: {focus: string; go: NavigateVie
   const cascadeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   useEffect(() => {
+    let active = true;
     fetchGraph()
-      .then(setGraph)
-      .catch((e) => setError(e.message));
+      .then(graph => { if (active) setLayout(buildLayout(graph)); })
+      .catch((e) => { if (active) setError(e.message); });
 
     fetchFlags()
       .then((data) => {
@@ -87,71 +146,11 @@ export default function GraphView({ focus, go }: {focus: string; go: NavigateVie
             if (f.related_incident) ids.add(f.related_incident);
           });
         }
-        setFlaggedIds(ids);
+        if (active) setFlaggedIds(ids);
       })
       .catch(() => {});
+    return () => { active = false; };
   }, []);
-
-  useEffect(() => {
-    if (!graph) return;
-
-    const nodes = (graph.nodes || []).map((n) => ({ ...n })) as PositionedNode[];
-    const { edges: rawEdges, neighbors } = workspace(graph, [], []);
-    const links: GraphLink[] = rawEdges.map((e) => ({
-      source: e.source,
-      target: e.target,
-      relation: e.relation || e.type || "related",
-      evidence: e.source_doc,
-    }));
-
-    const simWidth = 1200;
-    const simHeight = 1200;
-
-    const simulation = d3
-      .forceSimulation(nodes)
-      .force("link", d3.forceLink<PositionedNode, GraphLink>(links).id((d) => d.id).distance(115).strength(0.5))
-      .force("charge", d3.forceManyBody().strength(-320))
-      .force("center", d3.forceCenter(simWidth / 2, simHeight / 2))
-      .force("collide", d3.forceCollide(52))
-      .stop();
-
-    for (let i = 0; i < 400; i++) simulation.tick();
-
-    // Orient the longer axis horizontally to use the available landscape canvas.
-    const xs = d3.extent(nodes, n => n.x);
-    const ys = d3.extent(nodes, n => n.y);
-    if (ys[1]! - ys[0]! > xs[1]! - xs[0]!) {
-      for (const n of nodes) [n.x,n.y] = [n.y,n.x];
-    }
-    const pad = 36;
-    const NODE_MAX_RADIUS = 22;
-    const LABEL_Y_OFFSET = 28;
-    const LABEL_HEIGHT = 14;
-
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-
-    nodes.forEach((n) => {
-      const halfLabel = estimateLabelHalfWidth(n.id);
-      const left = n.x - Math.max(NODE_MAX_RADIUS, halfLabel);
-      const right = n.x + Math.max(NODE_MAX_RADIUS, halfLabel);
-      const top = n.y - NODE_MAX_RADIUS;
-      const bottom = n.y + LABEL_Y_OFFSET + LABEL_HEIGHT;
-
-      if (left < minX) minX = left;
-      if (right > maxX) maxX = right;
-      if (top < minY) minY = top;
-      if (bottom > maxY) maxY = bottom;
-    });
-
-    minX -= pad; maxX += pad; minY -= pad; maxY += pad;
-
-    setLayout({
-      nodes,
-      neighbors,
-      links,
-      viewBox: `${minX} ${minY} ${maxX - minX} ${maxY - minY}`,
-    });
-  }, [graph]);
 
   useEffect(() => {
     if (!layout || !svgRef.current || !zoomGroupRef.current) return;
@@ -251,7 +250,7 @@ export default function GraphView({ focus, go }: {focus: string; go: NavigateVie
     );
   }
 
-  if (!graph || !layout) {
+  if (!layout) {
     return (
       <div className="view graph-view">
         <div className="view-header"><h2>Knowledge Graph</h2></div>
